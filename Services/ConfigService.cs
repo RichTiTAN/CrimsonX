@@ -35,6 +35,8 @@ namespace CrimsonX.Services
                 CustomConfig2Enabled = config.CustomConfig2Enabled,
                 FetchConfigWhenOneProvided = config.FetchConfigWhenOneProvided,
                 EnableCustomConfigObfuscation = config.EnableCustomConfigObfuscation,
+                EnableDpiBypass = config.EnableDpiBypass,
+                DpiBypassPreset = DpiBypass.NormalizePreset(config.DpiBypassPreset),
                 ShowIpsecProfileButton = config.ShowIpsecProfileButton,
                 EnablePerConfigAdapters = config.EnablePerConfigAdapters,
                 AdapterBindingBeforePerConfig = config.AdapterBindingBeforePerConfig,
@@ -103,6 +105,7 @@ namespace CrimsonX.Services
                 DnsRestore = config.DnsRestore,
                 PinTopBar = config.PinTopBar,
                 HideStarPrompt = config.HideStarPrompt,
+                HideSubscriptionPoolWarning = config.HideSubscriptionPoolWarning,
             };
             try
             {

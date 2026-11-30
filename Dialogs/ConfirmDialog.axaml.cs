@@ -8,6 +8,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using CrimsonX.Helpers;
 
 namespace CrimsonX.Dialogs
 {
@@ -36,7 +37,7 @@ namespace CrimsonX.Dialogs
             InitializeComponent();
         }
 
-        private void Yes_Click(object? sender, RoutedEventArgs e) => Close("Yes");
-        private void No_Click(object? sender, RoutedEventArgs e) => Close("No");
+        private void Yes_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, "Yes");
+        private void No_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, "No");
     }
 }

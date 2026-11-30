@@ -78,6 +78,15 @@ namespace CrimsonX.Services
                 var slot = warp!.ForSlot(node);
                 return slot?.Tag ?? warp.Default?.Tag ?? warp.Endpoints.FirstOrDefault()?.Tag;
             }
+            static bool IsWarpSocksHop(JObject outbound)
+            {
+                if (!string.Equals(outbound["protocol"]?.ToString(), "socks", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (outbound["settings"] is not JObject settings) return false;
+                if (settings["servers"] is not JArray servers || servers.Count == 0) return false;
+                string address = servers[0]?["address"]?.ToString() ?? "";
+                return address == "127.0.0.1" || address == "localhost" || address == "::1";
+            }
             string selectedIp = (config.SelectedAdapterIp ?? "").Trim();
             AdapterBinding pinnedBinding = adapterBindings.Count == 1
                 ? adapterBindings[0]
@@ -192,6 +201,7 @@ namespace CrimsonX.Services
                                 var clone = (JObject)exitHops[h].DeepClone();
                                 clone["tag"] = ExitHopTag(baseTag, h);
                                 ChainThroughDialer(clone, h + 1 < exitHops.Count ? ExitHopTag(baseTag, h + 1) : nodeTag);
+                                DpiBypass.ApplyToXrayOutbound(clone, config);
                                 if (h == 0) proxyCloneTags.Add(clone["tag"]!.ToString());
                                 outbounds.Add(clone);
                             }
@@ -232,9 +242,12 @@ namespace CrimsonX.Services
                             warpTag = WarpTag(node + 1, copy);
                             if (warpTag != null)
                             {
-                                AdapterBindings.ClearXrayBinding(ob);
-                                ChainThroughDialer(ob, warpTag);
                                 usedWarpTags.Add(warpTag);
+                                if (!IsWarpSocksHop(ob))
+                                {
+                                    AdapterBindings.ClearXrayBinding(ob);
+                                    ChainThroughDialer(ob, warpTag);
+                                }
                             }
                             else
                             {
@@ -254,6 +267,7 @@ namespace CrimsonX.Services
                                 if (lastStream.Count == 0) ob.Remove("streamSettings");
                             }
                         }
+                        DpiBypass.ApplyToXrayOutbound(ob, config);
                         outbounds.Add(ob);
                     }
                 }
@@ -530,6 +544,12 @@ namespace CrimsonX.Services
         public static string ProbeSendThrough(AppConfig config, Func<string, bool>? isAvailable = null)
             => ProbeBinding(config, isAvailable).Primary;
 
+        public static (string Name, string Ip) ProbeAdapter(AppConfig config, Func<string, bool>? isAvailable = null)
+        {
+            var binding = ProbeBinding(config, isAvailable);
+            return binding.HasAny ? (binding.Name, binding.Primary) : ("", "");
+        }
+
         public static AdapterBinding ProbeBinding(AppConfig config, Func<string, bool>? isAvailable = null)
         {
             if (config == null) return AdapterBinding.Empty;
@@ -794,7 +814,7 @@ namespace CrimsonX.Services
             string proxyTag = exitChained ? ExitNodeChain.EndpointTag : ExitNodeChain.TransportTag;
             var appRules = AppRulesSingboxBuilder.Build(config, null, proxyTag);
             string configPath = Path.Combine(sbDir, "config.json");
-            object BuildSbConfig(AppRulesSingboxResult rules)
+            JObject BuildSbConfig(AppRulesSingboxResult rules)
             {
                 var sbRules = new List<object>
                 {
@@ -918,10 +938,13 @@ namespace CrimsonX.Services
                     },
                     experimental = BuildExperimental(clashController, clashSecret, fakeIp)
                 };
-                if (!exitChained) return sbConfig;
                 var document = JObject.FromObject(sbConfig);
-                ExitNodeChain.PlaceInto(document, exitHops, exitPlane);
-                ExitNodeChain.AddProxyInbound(document, config);
+                if (exitChained)
+                {
+                    ExitNodeChain.PlaceInto(document, exitHops, exitPlane);
+                    ExitNodeChain.AddProxyInbound(document, config);
+                }
+                DpiBypass.ApplyToSingboxDocument(document, config);
                 return document;
             }
             try

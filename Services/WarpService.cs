@@ -43,11 +43,23 @@ namespace CrimsonX.Services
 
         private const int StartRetries = 3;
 
+        private const int RestartAttempts = 3;
+
         private const string TraceUrl = "https://www.cloudflare.com/cdn-cgi/trace";
 
         private static readonly object Sync = new();
 
         private static readonly List<AetherRuntime> Runtimes = new();
+
+        private static readonly Dictionary<string, Task> Verifications = new(StringComparer.Ordinal);
+
+        private static readonly HashSet<AetherRuntime> Stopped = new();
+
+        private static readonly HashSet<string> Restarting = new(StringComparer.Ordinal);
+
+        private static readonly HashSet<string> RestartGaveUp = new(StringComparer.Ordinal);
+
+        private static readonly Dictionary<string, LogDedupe.WindowCounter> WarpLogCounters = new(StringComparer.Ordinal);
 
         private static Process? _shimProcess;
 
@@ -115,6 +127,8 @@ namespace CrimsonX.Services
                 try
                 {
                     foreach (var endpoint in plan.Endpoints) endpoint.Started = false;
+                    ClearVerifications();
+                    lock (Sync) RestartGaveUp.Clear();
                     int generation;
                     lock (Sync)
                     {
@@ -125,16 +139,20 @@ namespace CrimsonX.Services
                     if (plan.Endpoints.Any(endpoint => !endpoint.IsDefault))
                         StartShim(plan, xray);
 
-                    foreach (var endpoint in plan.StartNow.Count > 0 ? plan.StartNow : plan.Endpoints)
+                    var endpoints = plan.StartNow.Count > 0 ? plan.StartNow : plan.Endpoints;
+                    var starts = new List<Task>();
+                    foreach (var endpoint in endpoints)
                     {
                         ct.ThrowIfCancellationRequested();
-                        await StartEndpointAsync(endpoint, plan.Protocol, aether, generation, ct).ConfigureAwait(false);
+                        bool mandatory = ReferenceEquals(endpoint, plan.Default);
+                        starts.Add(StartOneAsync(endpoint, plan.Protocol, aether, generation, mandatory, ct));
                     }
+                    await Task.WhenAll(starts).ConfigureAwait(false);
 
                     lock (Sync) _currentPlan = plan;
                     TunnelResolver.WarpDoh = ResolveThroughWarp;
                     TunnelResolver.Clear();
-                    SimpleLogger.Log($"[WARP] connected ({Describe(plan)}).");
+                    SimpleLogger.Log($"[WARP] connected ({Describe(plan)}): {EndpointStates(plan)}.");
                     return plan;
                 }
                 catch (OperationCanceledException)
@@ -182,12 +200,43 @@ namespace CrimsonX.Services
                 aether = AppPath(@"Data\aether\aether.exe");
                 generation = _generation;
             }
+            var pending = PendingVerification(endpoint.Tag);
+            if (pending != null)
+            {
+                try { await pending.ConfigureAwait(false); } catch { }
+                if (endpoint.Started) return;
+            }
             if (!File.Exists(aether))
                 throw new WarpStartException("Cloudflare WARP is not installed correctly.") { Retryable = false };
             if (string.IsNullOrWhiteSpace(endpoint.InstanceDir))
                 endpoint.InstanceDir = AppPath(Path.Combine("Data", "aether", "instances", endpoint.InstanceKey));
-            await StartEndpointAsync(endpoint, plan.Protocol, aether, generation, ct).ConfigureAwait(false);
-            endpoint.Started = true;
+            try
+            {
+                await StartEndpointAsync(endpoint, plan.Protocol, aether, generation, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                MarkEndpointDead(endpoint.Tag);
+                KillEndpoint(endpoint);
+                endpoint.Started = false;
+                throw;
+            }
+        }
+
+        private static void KillEndpoint(WarpEndpoint endpoint)
+        {
+            var doomed = new List<AetherRuntime>();
+            lock (Sync)
+            {
+                for (int i = Runtimes.Count - 1; i >= 0; i--)
+                {
+                    if (!ReferenceEquals(Runtimes[i].Endpoint, endpoint)) continue;
+                    doomed.Add(Runtimes[i]);
+                    Runtimes.RemoveAt(i);
+                }
+                foreach (var runtime in doomed) Stopped.Add(runtime);
+            }
+            foreach (var runtime in doomed) Kill(runtime.Process, runtime.Tail);
         }
 
         public static void StopAll()
@@ -199,6 +248,11 @@ namespace CrimsonX.Services
                 _stopping = true;
                 _generation++;
                 _currentPlan = null;
+                Verifications.Clear();
+                Stopped.Clear();
+                Restarting.Clear();
+                RestartGaveUp.Clear();
+                WarpLogCounters.Clear();
                 runtimes = Runtimes.ToList();
                 Runtimes.Clear();
                 shim = _shimProcess;
@@ -264,14 +318,105 @@ namespace CrimsonX.Services
             }
         }
 
+        private static async Task StartOneAsync(
+            WarpEndpoint endpoint, string protocol, string aether, int generation, bool mandatory, CancellationToken ct)
+        {
+            try
+            {
+                if (mandatory)
+                {
+                    await StartEndpointAsync(endpoint, protocol, aether, generation, ct).ConfigureAwait(false);
+                    return;
+                }
+                await StartEndpointProcessAsync(endpoint, protocol, aether, generation, ct).ConfigureAwait(false);
+                _ = TrackVerification(endpoint, VerifyInBackgroundAsync(endpoint, generation, ct));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (!mandatory)
+            {
+                SimpleLogger.Log($"[WARP] {endpoint.Tag} could not start: {ex.Message}");
+                MarkEndpointDead(endpoint.Tag);
+                KillEndpoint(endpoint);
+                endpoint.Started = false;
+            }
+        }
+
         private static async Task StartEndpointAsync(
             WarpEndpoint endpoint, string protocol, string aether, int generation, CancellationToken ct)
         {
+            await StartEndpointProcessAsync(endpoint, protocol, aether, generation, ct).ConfigureAwait(false);
+            await VerifyEndpointAsync(endpoint, generation, ct).ConfigureAwait(false);
+        }
+
+        private static async Task StartEndpointProcessAsync(
+            WarpEndpoint endpoint, string protocol, string aether, int generation, CancellationToken ct)
+        {
             Directory.CreateDirectory(endpoint.InstanceDir);
-            var runtime = StartAetherProcess(endpoint, protocol, aether, generation);
+            if (!HasLiveRuntime(endpoint))
+                StartAetherProcess(endpoint, protocol, aether, generation);
             await WaitPortAsync(endpoint.SocksPort, ReadyTimeoutMs, ct).ConfigureAwait(false);
+        }
+
+        private static async Task VerifyEndpointAsync(WarpEndpoint endpoint, int generation, CancellationToken ct)
+        {
             await ProbeAsync(endpoint, ct).ConfigureAwait(false);
-            endpoint.Started = true;
+            lock (Sync)
+            {
+                if (generation != _generation) return;
+                endpoint.Started = true;
+            }
+        }
+
+        private static async Task VerifyInBackgroundAsync(WarpEndpoint endpoint, int generation, CancellationToken ct)
+        {
+            try
+            {
+                await VerifyEndpointAsync(endpoint, generation, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log($"[WARP] {endpoint.Tag} could not be verified: {ex.Message}");
+                MarkEndpointDead(endpoint.Tag);
+                KillEndpoint(endpoint);
+                endpoint.Started = false;
+            }
+        }
+
+        private static Task TrackVerification(WarpEndpoint endpoint, Task verification)
+        {
+            lock (Sync) Verifications[endpoint.Tag] = verification;
+            _ = verification.ContinueWith(
+                _ =>
+                {
+                    lock (Sync)
+                    {
+                        if (Verifications.TryGetValue(endpoint.Tag, out var current)
+                            && ReferenceEquals(current, verification))
+                        {
+                            Verifications.Remove(endpoint.Tag);
+                        }
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            return verification;
+        }
+
+        private static Task? PendingVerification(string tag)
+        {
+            lock (Sync) return Verifications.TryGetValue(tag, out var verification) ? verification : null;
+        }
+
+        private static void ClearVerifications()
+        {
+            lock (Sync) Verifications.Clear();
         }
 
         private static AetherRuntime StartAetherProcess(
@@ -321,9 +466,9 @@ namespace CrimsonX.Services
                     {
                         Proxy = new WebProxy(endpoint.ProxyUrl),
                         UseProxy = true,
-                        ConnectTimeout = TimeSpan.FromSeconds(10)
+                        ConnectTimeout = TimeSpan.FromSeconds(6)
                     };
-                    using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+                    using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
                     string trace = await client.GetStringAsync(TraceUrl, ct).ConfigureAwait(false);
                     if (trace.IndexOf("warp=on", StringComparison.OrdinalIgnoreCase) >= 0)
                         return;
@@ -396,50 +541,96 @@ namespace CrimsonX.Services
 
         private static void OnAetherExit(AetherRuntime runtime)
         {
-            bool intentional;
+            bool skip;
             lock (Sync)
             {
-                intentional = _stopping || runtime.Generation != _generation;
-                if (!intentional) Runtimes.Remove(runtime);
+                bool intentional = _stopping || runtime.Generation != _generation || Stopped.Remove(runtime);
+                if (intentional)
+                {
+                    skip = true;
+                }
+                else
+                {
+                    Runtimes.Remove(runtime);
+                    skip = RestartGaveUp.Contains(runtime.Endpoint.Tag)
+                        || !Restarting.Add(runtime.Endpoint.Tag);
+                }
             }
-            if (intentional) return;
-            SimpleLogger.Log("[WARP] connection lost; reconnecting.");
+            if (skip) return;
+            WarpLog(runtime.Endpoint.Tag, "lost", $"connection lost{ExitText(runtime)}; reconnecting.");
             _ = Task.Run(() => RestartAsync(runtime));
         }
 
         private static async Task RestartAsync(AetherRuntime old)
         {
-            string protocol;
-            int generation;
-            lock (Sync)
+            string tag = old.Endpoint.Tag;
+            var watch = Stopwatch.StartNew();
+            try
             {
-                if (_stopping || _currentPlan == null) return;
-                protocol = _currentPlan.Protocol;
-                generation = _generation;
-            }
-
-            for (int attempt = 1; attempt <= 3; attempt++)
-            {
-                try { await Task.Delay(attempt == 1 ? 1000 : 3000).ConfigureAwait(false); }
-                catch { return; }
+                string protocol;
+                int generation;
                 lock (Sync)
                 {
-                    if (_stopping || generation != _generation || _currentPlan == null) return;
+                    if (_stopping || _currentPlan == null) return;
+                    protocol = _currentPlan.Protocol;
+                    generation = _generation;
                 }
-                try
+
+                for (int attempt = 1; attempt <= RestartAttempts; attempt++)
                 {
-                    Directory.CreateDirectory(old.Endpoint.InstanceDir);
-                    StartAetherProcess(old.Endpoint, protocol, old.AetherPath, generation);
-                    await WaitPortAsync(old.Endpoint.SocksPort, ReadyTimeoutMs, CancellationToken.None).ConfigureAwait(false);
-                    await ProbeAsync(old.Endpoint, CancellationToken.None).ConfigureAwait(false);
-                    SimpleLogger.Log("[WARP] reconnected.");
-                    return;
+                    try { await Task.Delay(attempt == 1 ? 1000 : 3000).ConfigureAwait(false); }
+                    catch { return; }
+                    lock (Sync)
+                    {
+                        if (_stopping || generation != _generation || _currentPlan == null) return;
+                    }
+                    try
+                    {
+                        Directory.CreateDirectory(old.Endpoint.InstanceDir);
+                        if (!HasLiveRuntime(old.Endpoint))
+                            StartAetherProcess(old.Endpoint, protocol, old.AetherPath, generation);
+                        await WaitPortAsync(old.Endpoint.SocksPort, ReadyTimeoutMs, CancellationToken.None).ConfigureAwait(false);
+                        await ProbeAsync(old.Endpoint, CancellationToken.None).ConfigureAwait(false);
+                        WarpLog(tag, "reconnected",
+                            $"reconnected after {watch.Elapsed.TotalSeconds:0.0}s (attempt {attempt}).");
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (attempt < RestartAttempts)
+                            WarpLog(tag, "retry", $"attempt {attempt}/{RestartAttempts} failed: {ex.Message}");
+                    }
                 }
-                catch
-                {
-                }
+
+                lock (Sync) RestartGaveUp.Add(tag);
+                KillEndpoint(old.Endpoint);
+                old.Endpoint.Started = false;
+                WarpLog(tag, "gaveup",
+                    $"gave up after {RestartAttempts} attempts - nodes on this endpoint are dropped.");
+                UiEventBus.Instance.PublishToast(AppStrings.ToastWarpConnectionLost, false);
             }
-            UiEventBus.Instance.PublishToast(AppStrings.ToastWarpConnectionLost, false);
+            finally
+            {
+                lock (Sync) Restarting.Remove(tag);
+            }
+        }
+
+        private static bool HasLiveRuntime(WarpEndpoint endpoint)
+        {
+            lock (Sync)
+            {
+                return Runtimes.Any(runtime => ReferenceEquals(runtime.Endpoint, endpoint) && !HasExited(runtime.Process));
+            }
+        }
+
+        private static void MarkEndpointDead(string tag)
+        {
+            lock (Sync) RestartGaveUp.Add(tag);
+        }
+
+        private static bool HasExited(Process process)
+        {
+            try { return process.HasExited; } catch { return true; }
         }
 
         private static void Kill(Process? process, ConcurrentQueue<string>? tail)
@@ -461,6 +652,51 @@ namespace CrimsonX.Services
             }
             if (lines.Count == 0) return "";
             return " | " + string.Join(" | ", lines.Skip(Math.Max(0, lines.Count - 6)));
+        }
+
+        private static void WarpLog(string tag, string state, string detail)
+        {
+            bool summary;
+            int repeats;
+            int windowSeconds;
+            bool shouldLog;
+            lock (Sync)
+            {
+                shouldLog = LogDedupe.ShouldLogWindowed(
+                    tag + "|" + state, WarpLogCounters, DateTime.UtcNow,
+                    TimeSpan.FromSeconds(30), LogDedupe.SummaryEvery,
+                    out summary, out repeats, out windowSeconds);
+            }
+            if (!shouldLog) return;
+            SimpleLogger.Log(summary
+                ? $"[WARP] {tag}: {detail} (repeated {repeats} times in the last {windowSeconds}s)"
+                : $"[WARP] {tag}: {detail}");
+        }
+
+        private static string ExitText(AetherRuntime runtime)
+        {
+            string code = "";
+            try
+            {
+                if (runtime.Process.HasExited) code = " (exit " + runtime.Process.ExitCode + ")";
+            }
+            catch { }
+            string last = "";
+            try
+            {
+                last = runtime.Tail.LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim() ?? "";
+            }
+            catch { }
+            if (last.Length > 120) last = last[..120] + "…";
+            return last.Length == 0 ? code : code + " - " + last;
+        }
+
+        private static string EndpointStates(WarpPlan plan)
+        {
+            var endpoints = plan.Endpoints.Count > 0 ? plan.Endpoints : plan.ConfigEndpoints;
+            if (endpoints.Count == 0) return "no endpoint";
+            return string.Join(", ",
+                endpoints.Select(endpoint => endpoint.Tag + (endpoint.Started ? " ready" : " verifying")));
         }
 
         private static string Describe(WarpPlan plan)

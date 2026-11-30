@@ -389,6 +389,13 @@ public partial class AppsGamesOverlay : UserControl
         UpdateOverlayConnectUI();
     }
 
+    internal void MigrateRulesOnStartup()
+    {
+        using var _busy = CrimsonX.Services.UiBusy.Scope("apps & games rules");
+        _rules = AppRulesService.Load();
+        EnsureDefaultRules();
+    }
+
     // ── Rules List & Adapters UI ──
 
     private void RefreshList(bool stream = false)
@@ -930,10 +937,10 @@ catch (Exception ex)
 
     private bool _isValidatingCustomProxy;
 
-    private (string Combo, string PingButton, string TcpAdapter, string UdpAdapter) CustomProxyControls()
+    private (string Combo, string PingButton, string TcpAdapter, string UdpAdapter, string TcpRouting, string UdpRouting) CustomProxyControls()
         => string.IsNullOrEmpty(_editingDefaultRuleId)
-            ? ("cbCustomProxy", "btnCustomProxyPing", "cbTcpAdapter", "cbUdpAdapter")
-            : ("cbDefaultCustomProxy", "btnDefaultCustomProxyPing", "cbDefaultTcpAdapter", "cbDefaultUdpAdapter");
+            ? ("cbCustomProxy", "btnCustomProxyPing", "cbTcpAdapter", "cbUdpAdapter", "cbTcpRouting", "cbUdpRouting")
+            : ("cbDefaultCustomProxy", "btnDefaultCustomProxyPing", "cbDefaultTcpAdapter", "cbDefaultUdpAdapter", "cbDefaultTcpRouting", "cbDefaultUdpRouting");
 
     private string ActiveCustomProxyText() => ActiveCustomProxyText(CustomProxyControls().Combo);
 
@@ -1014,6 +1021,14 @@ catch (Exception ex)
         return (name, AdapterIpFor(name));
     }
 
+    private bool ActiveCustomProxyUsesRuleAdapter()
+    {
+        var boxes = CustomProxyControls();
+        string tcp = RoutingName(this.FindControl<ComboBox>(boxes.TcpRouting)?.SelectedIndex ?? 0);
+        string udp = RoutingName(this.FindControl<ComboBox>(boxes.UdpRouting)?.SelectedIndex ?? 0);
+        return IsCustomRouting(tcp) || IsCustomRouting(udp);
+    }
+
     private string AdapterNameFromCombo(string comboName)
     {
         int i = this.FindControl<ComboBox>(comboName)?.SelectedIndex ?? 0;
@@ -1074,9 +1089,11 @@ catch (Exception ex)
             }
             _isCustomPinging = true;
             if (btn != null) btn.IsEnabled = false;
-            var (adapter, adapterIp) = ActiveCustomProxyAdapter();
+            var (adapter, adapterIp) = ActiveCustomProxyUsesRuleAdapter()
+                ? ActiveCustomProxyAdapter()
+                : CrimsonX.Services.XrayConfigWriter.ProbeAdapter(_cfg);
             using var cts = new System.Threading.CancellationTokenSource(15000);
-            var res = await CrimsonX.Services.CustomConfigPinger.ProbeAsync(raw, _cfg, adapter, adapterIp, cts.Token);
+            var res = await CrimsonX.Services.CustomConfigPinger.ProbeAsync(raw, _cfg, adapter, adapterIp, cts.Token, useConfiguredAdapter: false);
             bool measured = res != null && res.Measured;
             bool timedOut = !measured && res != null && res.TimedOut;
             if (btn != null) btn.IsEnabled = true;

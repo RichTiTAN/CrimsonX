@@ -264,12 +264,22 @@ public partial class AppsGamesOverlay
             _rules.Add(CreateFirefoxDefaultRule());
             changed = true;
         }
-        var regionOnlyKeys = new[] { Cs2DefaultKey, ApexDefaultKey, DeadlockDefaultKey, EfootballDefaultKey, RocketLeagueDefaultKey, Dota2DefaultKey, Bf6DefaultKey, Titanfall2DefaultKey, MarvelRivalsDefaultKey, IRacingDefaultKey };
+        var regionOnlyKeys = new[] { Cs2DefaultKey, DeadlockDefaultKey, EfootballDefaultKey, RocketLeagueDefaultKey, Dota2DefaultKey, Bf6DefaultKey };
         foreach (var r in _rules.Where(r => regionOnlyKeys.Contains(r.DefaultKey)))
         {
             if (r.Country != "")
             {
                 r.Country = "";
+                changed = true;
+            }
+        }
+        var noMatchmakingRegionKeys = new[] { ApexDefaultKey, Titanfall2DefaultKey, MarvelRivalsDefaultKey, IRacingDefaultKey };
+        foreach (var r in _rules.Where(r => noMatchmakingRegionKeys.Contains(r.DefaultKey)))
+        {
+            if (r.Country != "" || r.Region != "")
+            {
+                r.Country = "";
+                r.Region = "";
                 changed = true;
             }
         }
@@ -380,7 +390,13 @@ public partial class AppsGamesOverlay
                 changed = true;
             }
         }
-        if (changed) SaveRules();
+        if (changed)
+        {
+            SaveRules(markDirty: false);
+            var window = MainWindow.Instance;
+            if (window != null && (window.State.IsEngineRunning || window.State.IsConnected))
+                window.ShowToast(AS.ToastReconnectChanges);
+        }
     }
 
     // ── Default Rule Presets (Apps & Games) ──
@@ -409,7 +425,7 @@ public partial class AppsGamesOverlay
         CreateRegionOnlyDefaultRule(Cs2DefaultKey, Cs2DefaultId, "CS2", "cs2.exe", "cs2.png");
 
     private static AppGameRule CreateApexDefaultRule() =>
-        CreateRegionOnlyDefaultRule(ApexDefaultKey, ApexDefaultId, "Apex Legends", "r5apex_dx12.exe", "apex.png");
+        CreateNoRegionGameRule(ApexDefaultKey, ApexDefaultId, "Apex Legends", "r5apex_dx12.exe", "apex.png");
 
     private static AppGameRule CreateDeadlockDefaultRule() =>
         CreateRegionOnlyDefaultRule(DeadlockDefaultKey, DeadlockDefaultId, "Deadlock", "deadlock.exe", "deadlock.png");
@@ -487,14 +503,14 @@ public partial class AppsGamesOverlay
         CreateRegionOnlyDefaultRule(Bf6DefaultKey, Bf6DefaultId, "Battlefield 6", "bf6.exe", "bf6.png");
 
     private static AppGameRule CreateTitanfall2DefaultRule() =>
-        CreateRegionOnlyDefaultRule(Titanfall2DefaultKey, Titanfall2DefaultId, "Titanfall 2", "Titanfall2.exe", "titanfall2.png");
+        CreateNoRegionGameRule(Titanfall2DefaultKey, Titanfall2DefaultId, "Titanfall 2", "Titanfall2.exe", "titanfall2.png");
 
     private static AppGameRule CreateMarvelRivalsDefaultRule() =>
-        CreateRegionOnlyDefaultRule(MarvelRivalsDefaultKey, MarvelRivalsDefaultId, "Marvel Rivals",
+        CreateNoRegionGameRule(MarvelRivalsDefaultKey, MarvelRivalsDefaultId, "Marvel Rivals",
             new[] { "MarvelRivals_Launcher.exe", "Marvel-Win64-Shipping.exe" }, "marvel.png");
 
     private static AppGameRule CreateIRacingDefaultRule() =>
-        CreateRegionOnlyDefaultRule(IRacingDefaultKey, IRacingDefaultId, "iRacing",
+        CreateNoRegionGameRule(IRacingDefaultKey, IRacingDefaultId, "iRacing",
             new[] { "iRacingSim64DX11.exe" }, "iracing.png");
 
     private static AppGameRule CreateEaAppDefaultRule()
@@ -743,6 +759,46 @@ public partial class AppsGamesOverlay
             ProcessNames = new List<string>(processNames),
             Country = "",
             Region = "ALL",
+            TcpRouting = "Proxy",
+            UdpRouting = "Direct",
+            TcpAdapter = "Default",
+            UdpAdapter = "Default",
+            IconAsset = iconAsset
+        };
+    }
+
+    private static AppGameRule CreateNoRegionGameRule(string key, string id, string exeName, string processName, string iconAsset)
+    {
+        return new AppGameRule
+        {
+            Id = id,
+            DefaultKey = key,
+            IsEnabled = false,
+            AppType = "Game",
+            ExeName = exeName,
+            ProcessNames = new List<string> { processName },
+            Country = "",
+            Region = "",
+            TcpRouting = "Proxy",
+            UdpRouting = "Direct",
+            TcpAdapter = "Default",
+            UdpAdapter = "Default",
+            IconAsset = iconAsset
+        };
+    }
+
+    private static AppGameRule CreateNoRegionGameRule(string key, string id, string exeName, string[] processNames, string iconAsset)
+    {
+        return new AppGameRule
+        {
+            Id = id,
+            DefaultKey = key,
+            IsEnabled = false,
+            AppType = "Game",
+            ExeName = exeName,
+            ProcessNames = new List<string>(processNames),
+            Country = "",
+            Region = "",
             TcpRouting = "Proxy",
             UdpRouting = "Direct",
             TcpAdapter = "Default",

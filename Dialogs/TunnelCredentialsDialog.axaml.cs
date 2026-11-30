@@ -10,6 +10,7 @@ using System;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using CrimsonX.Helpers;
 using CrimsonX.Services;
 using AS = CrimsonX.Localization.AppStrings;
 
@@ -49,6 +50,7 @@ namespace CrimsonX.Dialogs
                 ? Avalonia.Media.FlowDirection.RightToLeft
                 : Avalonia.Media.FlowDirection.LeftToRight;
             Title = AS.TunnelCredsTitle;
+            titleBar.Title = Title;
             AS.Apply(this.FindControl<TextBlock>("lblTunnelSub"),
                      _label.Length > 0 ? AS.TunnelCredsSubtitle + " " + _label : AS.TunnelCredsSubtitle);
             AS.Apply(this.FindControl<TextBlock>("lblTunnelUser"), AS.TunnelCredsUser);
@@ -63,7 +65,7 @@ namespace CrimsonX.Dialogs
 
         private void Ok_Click(object? sender, RoutedEventArgs e) => Accept();
 
-        private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
+        private void Cancel_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, null);
 
         private void Dialog_KeyDown(object? sender, KeyEventArgs e)
         {
@@ -74,7 +76,7 @@ namespace CrimsonX.Dialogs
             }
             else if (e.Key == Key.Escape)
             {
-                Close(null);
+                DialogMotion.Close(this, null);
                 e.Handled = true;
             }
         }
@@ -84,7 +86,7 @@ namespace CrimsonX.Dialogs
             string user = this.FindControl<TextBox>("txtTunnelUser")?.Text?.Trim() ?? "";
             if (user.Length == 0) return;
             var remember = this.FindControl<CheckBox>("chkTunnelRemember");
-            Close(new TunnelCredential
+            DialogMotion.Close(this, new TunnelCredential
             {
                 User = user,
                 Password = this.FindControl<TextBox>("txtTunnelPass")?.Text ?? "",

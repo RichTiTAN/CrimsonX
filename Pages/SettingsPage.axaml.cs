@@ -30,12 +30,13 @@ namespace CrimsonX.Pages
 
         private bool _lbResetByPage;
         public static SettingsPage? Instance { get; private set; }
-        internal static void ClearInstance() => Instance = null;
+        internal static void ClearInstance() { Instance?.CancelSubscriptionWork(); Instance = null; }
         
         public SettingsPage()
         {
             InitializeComponent();
             Instance = this;
+            AttachSubscriptionDrag();
             CrimsonX.Services.CountryExitFeed.Changed += OnCountryFeedChanged;
         }
 
@@ -49,6 +50,7 @@ namespace CrimsonX.Pages
             var carousel = this.FindControl<Carousel>("settingsCarousel");
             if (carousel != null) carousel.SelectedIndex = 0;
             RefreshSavedConfigs();
+            ReloadSubscriptionsFromStore();
         }
 
         // ── Page Sync & Localization ──
@@ -130,6 +132,7 @@ namespace CrimsonX.Pages
             if (togFetchConfigWhenOne != null && !_customConfigsDirty) togFetchConfigWhenOne.IsChecked = _cfg.FetchConfigWhenOneProvided;
             var togObfuscation = this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("togCustomConfigObfuscation");
             if (togObfuscation != null && !_customConfigsDirty) togObfuscation.IsChecked = _cfg.EnableCustomConfigObfuscation;
+            SyncDpiBypassFromConfig();
             if (!_customConfigsDirty) SyncPerConfigAdapterPanel();
             var togXrayExitNode = this.FindControl<global::Avalonia.Controls.ToggleSwitch>("togXrayExitNode");
             if (togXrayExitNode != null) togXrayExitNode.IsChecked = _cfg.EnableV2rayChain;
@@ -224,11 +227,13 @@ namespace CrimsonX.Pages
             CrimsonX.Localization.AppStrings.ApplyToolTip(this.FindControl<Button>("btnRefreshPing"), CrimsonX.Localization.AppStrings.TtPingRefresh);
             CrimsonX.Localization.AppStrings.Apply(F("lblCustomConfigsTitle"), CrimsonX.Localization.AppStrings.CustomConfigsTitle);
             ApplySavedConfigsLanguage();
+            ApplySubscriptionsLanguage();
             ApplyPerConfigAdapterLanguage();
             CrimsonX.Localization.AppStrings.ApplyBtn(this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("togFetchConfigWhenOne"), CrimsonX.Localization.AppStrings.FetchConfigWhenOneProvided);
             CrimsonX.Localization.AppStrings.ApplyToolTip(this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("togFetchConfigWhenOne"), CrimsonX.Localization.AppStrings.FetchConfigWhenOneProvidedTooltip);
             CrimsonX.Localization.AppStrings.ApplyBtn(this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("togCustomConfigObfuscation"), CrimsonX.Localization.AppStrings.CustomConfigObfuscationTitle);
             CrimsonX.Localization.AppStrings.ApplyToolTip(this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("togCustomConfigObfuscation"), CrimsonX.Localization.AppStrings.CustomConfigObfuscationTooltip);
+            ApplyDpiBypassLanguage();
             CrimsonX.Localization.AppStrings.Apply(F("lblCustomConfig1Title"), CrimsonX.Localization.AppStrings.CustomConfigSlotTitle(1));
             CrimsonX.Localization.AppStrings.Apply(F("lblCustomConfig2Title"), CrimsonX.Localization.AppStrings.CustomConfigSlotTitle(2));
             CrimsonX.Localization.AppStrings.Apply(F("lblCustomConfig1ConfigRow"), CrimsonX.Localization.AppStrings.ConfigBadge);
@@ -339,7 +344,11 @@ namespace CrimsonX.Pages
             if (ico != null) ico.RenderTransform = new global::Avalonia.Media.RotateTransform(expanded ? 180 : 0);
             if (panToggle != null) panToggle.CornerRadius = expanded ? new global::Avalonia.CornerRadius(8, 8, 0, 0) : new global::Avalonia.CornerRadius(8);
             if (btnToggle != null) btnToggle.CornerRadius = expanded ? new global::Avalonia.CornerRadius(8, 8, 0, 0) : new global::Avalonia.CornerRadius(8);
-            if (expanded) RecalculateCustomConfigsDirty();
+            if (expanded)
+            {
+                ResyncCustomConfigsFromConfig();
+                RecalculateCustomConfigsDirty();
+            }
         }
         UpdateCustomConfigsSubmitVisibility();
     }
@@ -1504,10 +1513,9 @@ namespace CrimsonX.Pages
             if (btn != null) btn.IsEnabled = false;
             try
             {
-                string adapterName = cfg.EnableAdapterBinding ? cfg.SelectedAdapterName : "";
-                string adapterIp   = CrimsonX.Services.XrayConfigWriter.ProbeSendThrough(cfg);
+                var adapter = CrimsonX.Services.XrayConfigWriter.ProbeAdapter(cfg);
                 var result = await CrimsonX.Services.CustomConfigPinger.ProbeAsync(
-                    raw, cfg, adapterName, adapterIp, CancellationToken.None);
+                    raw, cfg, adapter.Name, adapter.Ip, CancellationToken.None, useConfiguredAdapter: false);
                 bool measured = result != null && result.Measured;
                 string msg = measured ? result.Text(CrimsonX.Localization.AppStrings.ExitNodeCustom)
                            : result != null && result.TimedOut ? CrimsonX.Localization.AppStrings.CustomProxyNoResponse

@@ -149,6 +149,160 @@
         <Style Selector="Button.savedIcon:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#2AFFFFFF"/>
         </Style>
+        <Style Selector="Button.savedIcon:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="TextBlock.Foreground" Value="#5A6270"/>
+        </Style>
+        <Style Selector="Button.savedIcon:disabled">
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="Opacity" Value="0.55"/>
+        </Style>
+        <Style Selector="Button.savedIcon:disabled PathIcon">
+            <Setter Property="Foreground" Value="#5A6270"/>
+        </Style>
+        <Style Selector="Border.subChip">
+            <Setter Property="Background" Value="#CC0F1114"/>
+            <Setter Property="BorderBrush" Value="#242E38"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Margin" Value="0,0,3,3"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.25" Easing="CubicEaseOut"/>
+                    <BrushTransition Property="Background" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.subChip:pointerover">
+            <Setter Property="BorderBrush" Value="#99FFFFFF"/>
+            <Setter Property="Background" Value="#14FFFFFF"/>
+        </Style>
+        <Style Selector="Border.subChip.active">
+            <Setter Property="Background" Value="{DynamicResource ThemeMutedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccent}"/>
+        </Style>
+        <Style Selector="Border.subChip.active:pointerover">
+            <Setter Property="Background" Value="{DynamicResource ThemeMutedBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentPointerOver}"/>
+        </Style>
+        <Style Selector="Button.subSelect">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="3,0,0,3"/>
+            <Setter Property="Padding" Value="6,0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#A0AEC0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.subSelect:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="Border.subChip.active Button.subSelect">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="Button.subKind">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#8B949E"/>
+            <Setter Property="FontSize" Value="9"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.subKind:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+        </Style>
+        <Style Selector="Button.subKind.activeKind">
+            <Setter Property="Background" Value="{DynamicResource ThemeMutedBrush}"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="Button.subKind.activeKind:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeMutedBrush}"/>
+        </Style>
+        <Style Selector="Button.subAdd">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#A0AEC0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.subAdd:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="Button.subAdd:pointerover PathIcon">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="Button.subAdd:disabled PathIcon">
+            <Setter Property="Foreground" Value="#5A6270"/>
+        </Style>
+        <Style Selector="Border.subChip.disabled:pointerover">
+            <Setter Property="Background" Value="#CC0F1114"/>
+            <Setter Property="BorderBrush" Value="#242E38"/>
+        </Style>
+        <Style Selector="Button.subScroll">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#A0AEC0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.subScroll:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+        </Style>
+        <Style Selector="Button.subScroll:pointerover PathIcon">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="Button.subScroll PathIcon">
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Height" Value="12"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+        </Style>
+        <Style Selector="ListBox.subConfigList ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="ListBox.subConfigList ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ListBox.subConfigList ListBoxItem:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ListBox.subConfigList ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ListBox.subConfigList ListBoxItem:selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
         <Style Selector="TextBox.savedRename">
             <Setter Property="Background" Value="#1A1C20"/>
             <Setter Property="BorderBrush" Value="#3A3F44"/>
@@ -249,6 +403,19 @@
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
 
+        <Style Selector="Button.seg:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+
+        <Style Selector="Button.seg:disabled">
+            <Setter Property="Foreground" Value="#5A6270"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+        </Style>
+
+        <Style Selector="Button.seg:disabled PathIcon">
+            <Setter Property="Foreground" Value="#5A6270"/>
+        </Style>
+
         <Style Selector="Button.seg.on">
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
@@ -292,6 +459,10 @@
             <Setter Property="Cursor" Value="Arrow"/>
         </Style>
 
+        <Style Selector="ToggleButton.seg:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+
         <Style Selector="ToggleButton.seg PathIcon">
             <Setter Property="Width" Value="12"/>
             <Setter Property="Height" Value="12"/>
@@ -305,6 +476,18 @@
         </Style>
 
         <Style Selector="ToggleButton.seg:checked PathIcon">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+
+        <Style Selector="ToggleButton.seg.poolToggle:checked /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeMutedBrush}"/>
+        </Style>
+
+        <Style Selector="ToggleButton.seg.poolToggle:checked">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+
+        <Style Selector="ToggleButton.seg.poolToggle:checked PathIcon">
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
 
@@ -352,6 +535,105 @@
                     </Button>
                 </Grid>
             </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="SavedConfigRowTemplate" x:DataType="pages:SavedConfigRow">
+            <Grid ColumnDefinitions="*,*" Height="34">
+                <ContentControl Grid.Column="0" Content="{Binding Left}"
+                                ContentTemplate="{StaticResource SavedConfigItemTemplate}"
+                                IsVisible="{Binding HasLeft}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                <ContentControl Grid.Column="1" Margin="6,0,0,0" Content="{Binding Right}"
+                                ContentTemplate="{StaticResource SavedConfigItemTemplate}"
+                                IsVisible="{Binding HasRight}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="SubscriptionChipTemplate" x:DataType="pages:SubscriptionChipItem">
+            <Border Classes="subChip" Classes.active="{Binding IsSelected}">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <Button Classes="subSelect" Click="SubscriptionSelect_Click" ToolTip.Tip="{Binding SelectTip}">
+                        <TextBlock x:Name="SubscriptionDragHandle" Text="{Binding DisplayName}" MaxWidth="44" FontSize="9" FontWeight="Bold" FlowDirection="LeftToRight"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </Button>
+                    <Button Grid.Column="1" Classes="savedIcon" Width="{Binding ActionWidth}" Height="16" VerticalAlignment="Center" Click="SubscriptionEdit_Click" ToolTip.Tip="{Binding EditTip}" Opacity="{Binding ActionsOpacity}" IsHitTestVisible="{Binding IsSelected}" IsTabStop="{Binding IsSelected}" ClipToBounds="True">
+                        <Button.Transitions>
+                            <Transitions>
+                                <DoubleTransition Property="Width" Duration="0:0:0.18" Easing="CubicEaseOut"/>
+                                <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut"/>
+                            </Transitions>
+                        </Button.Transitions>
+                        <PathIcon Data="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"
+                                  Width="8" Height="8" Foreground="#8B949E"/>
+                    </Button>
+                    <Button Grid.Column="2" Classes="savedIcon" Width="{Binding ActionWidth}" Height="16" VerticalAlignment="Center" Click="SubscriptionDelete_Click" ToolTip.Tip="{Binding DeleteTip}" Opacity="{Binding ActionsOpacity}" IsHitTestVisible="{Binding IsSelected}" IsTabStop="{Binding IsSelected}" ClipToBounds="True">
+                        <Button.Transitions>
+                            <Transitions>
+                                <DoubleTransition Property="Width" Duration="0:0:0.18" Easing="CubicEaseOut"/>
+                                <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut"/>
+                            </Transitions>
+                        </Button.Transitions>
+                        <PathIcon Data="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"
+                                  Width="9" Height="9" Foreground="#E53E3E"/>
+                    </Button>
+                </Grid>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="SubscriptionConfigItemTemplate" x:DataType="pages:SavedConfigItem">
+            <Border Height="30" Margin="3,2" Classes="savedRow" BorderThickness="1" CornerRadius="5" Padding="7,0"
+                    Cursor="Hand" ToolTip.Tip="{Binding Detail}" PointerPressed="SavedConfigRow_PointerPressed"
+                    PointerReleased="SavedConfigRow_PointerReleased" PointerCaptureLost="SavedConfigRow_PointerCaptureLost">
+                <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto, Auto">
+                    <Grid Grid.Column="0" ColumnDefinitions="*, Auto" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <TextBlock Classes="savedLabel" Text="{Binding Label}" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0"
+                                   TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" VerticalAlignment="Center"
+                                   HorizontalAlignment="Left" Cursor="Ibeam" IsVisible="{Binding ShowLabel}"
+                                   PointerPressed="SavedConfigLabel_PointerPressed"/>
+                        <TextBox Classes="savedRename" Text="{Binding EditLabel}" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0"
+                                 FlowDirection="LeftToRight" VerticalAlignment="Center"
+                                 IsVisible="{Binding IsRenaming}" KeyDown="SubscriptionConfigLabelEdit_KeyDown"
+                                 LostFocus="SubscriptionConfigLabelEdit_LostFocus"/>
+                        <TextBlock Grid.Column="1" Text="{Binding PingText}" FontSize="10" Foreground="{Binding PingBrush}"
+                                   MinWidth="42" TextAlignment="Right" Margin="6,0,2,0" FlowDirection="LeftToRight" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Button Grid.Column="1" Classes="savedIcon" Width="22" Height="20" VerticalAlignment="Center"
+                            ToolTip.Tip="{Binding PingTip}" Click="SubscriptionConfigPing_Click" IsEnabled="{Binding CanPing}">
+                        <PathIcon Data="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.12,4.34 1,6.6L3.2,9.2C5.61,7.55 8.68,6.6 12,6.6C15.32,6.6 18.39,7.55 20.8,9.2L23,6.6C19.88,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.5C8.08,12.28 9.95,11.6 12,11.6C14.05,11.6 15.92,12.28 17.4,13.5L19.2,11.4C17.19,9.89 14.7,9 12,9Z"
+                                  Width="11" Height="11" Foreground="#8B949E"/>
+                    </Button>
+                    <Button Grid.Column="2" Classes="savedIcon" Margin="2,0,0,0" ToolTip.Tip="{Binding EditTip}"
+                            IsVisible="{Binding CanEditProfile}" Click="SubscriptionConfigEdit_Click">
+                        <PathIcon Data="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"
+                                  Width="8.5" Height="8.5" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#8B949E"/>
+                    </Button>
+                    <Button Grid.Column="3" Classes="savedIcon" Margin="2,0,0,0" ToolTip.Tip="{Binding SaveTip}"
+                            Click="SubscriptionConfigSave_Click">
+                        <PathIcon Data="M17,3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V7L17,3M12,19A3,3 0 0,1 9,16A3,3 0 0,1 12,13A3,3 0 0,1 15,16A3,3 0 0,1 12,19M15,9H5V5H15V9Z"
+                                  Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#8B949E"/>
+                    </Button>
+                    <Button Grid.Column="4" Classes="savedIcon" Margin="4,0,0,0" ToolTip.Tip="{Binding CopyTip}"
+                            Click="SubscriptionConfigCopy_Click">
+                        <PathIcon Data="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z"
+                                  Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#8B949E"/>
+                    </Button>
+                    <Button Grid.Column="5" Classes="savedIcon" Margin="4,0,0,0" ToolTip.Tip="{Binding DeleteTip}"
+                            Click="SubscriptionConfigDelete_Click">
+                        <PathIcon Data="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"
+                                  Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#E53E3E"/>
+                    </Button>
+                </Grid>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="SubscriptionConfigRowTemplate" x:DataType="pages:SubscriptionConfigRow">
+            <Grid ColumnDefinitions="*,*" Height="34">
+                <ContentControl Grid.Column="0" Content="{Binding Left}"
+                                ContentTemplate="{StaticResource SubscriptionConfigItemTemplate}"
+                                IsVisible="{Binding HasLeft}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                <ContentControl Grid.Column="1" Margin="6,0,0,0" Content="{Binding Right}"
+                                ContentTemplate="{StaticResource SubscriptionConfigItemTemplate}"
+                                IsVisible="{Binding HasRight}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            </Grid>
         </DataTemplate>
     </UserControl.Resources>
     <Grid>
@@ -703,12 +985,18 @@
                                                                 <TextBlock x:Name="lblSavedEmpty" Text="NO SAVED CONFIGS YET" FontSize="11" FontWeight="SemiBold" Foreground="#5A6270" LetterSpacing="1" VerticalAlignment="Center" TextAlignment="Center"/>
                                                             </StackPanel>
 
-                                                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                                                                <Grid ColumnDefinitions="*, *">
-                                                                    <ItemsControl x:Name="lstSavedLeft" Grid.Column="0" ItemTemplate="{StaticResource SavedConfigItemTemplate}"/>
-                                                                    <ItemsControl x:Name="lstSavedRight" Grid.Column="1" Margin="6,0,0,0" ItemTemplate="{StaticResource SavedConfigItemTemplate}"/>
-                                                                </Grid>
-                                                            </ScrollViewer>
+                                                            <ListBox x:Name="lstSavedConfigs" Classes="subConfigList"
+                                                                     ItemTemplate="{StaticResource SavedConfigRowTemplate}"
+                                                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                                                     SelectionMode="Single" Focusable="False" IsTabStop="False"
+                                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                                                <ListBox.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <VirtualizingStackPanel/>
+                                                                    </ItemsPanelTemplate>
+                                                                </ListBox.ItemsPanel>
+                                                            </ListBox>
                                                         </Grid>
                                                     </Border>
                                                 </StackPanel>
@@ -860,7 +1148,209 @@
                                                       </Grid>
                                                 </StackPanel>
                                             </Border>
-                                            <Border x:Name="panWarpProtocol" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,6,0,0">
+                                        </StackPanel>
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panDpiBypassToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnDpiBypassToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnDpiBypassToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9L10,17Z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblDpiBypassTitle" Classes="settingTitle" Text="DPI BYPASS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtDpiBypass}"/>
+                                                        </StackPanel>
+                                                        <TextBlock x:Name="lblDpiPresetCaption" Grid.Column="2" Text="BALANCED" FontSize="9" FontWeight="Bold" Foreground="#5A6270" LetterSpacing="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsVisible="False"/>
+                                                        <ToggleSwitch x:Name="togDpiBypass" Grid.Column="3" OnContent="{x:Null}" OffContent="{x:Null}" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="40" Margin="0,0,10,0" IsCheckedChanged="togDpiBypass_IsCheckedChanged" ToolTip.Tip="{x:Static loc:AppStrings.TtDpiBypass}"/>
+                                                        <PathIcon x:Name="icoDpiBypassExpander" Grid.Column="4" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                            <PathIcon.Transitions>
+                                                                <Transitions>
+                                                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                </Transitions>
+                                                            </PathIcon.Transitions>
+                                                        </PathIcon>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+                                            <Border x:Name="panDpiBypass" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15" Spacing="10">
+                                                    <ComboBox x:Name="cmbDpiPreset" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="26" Height="26" Padding="8,0,4,0" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" VerticalContentAlignment="Center" Background="#0A0C0F" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4" ToolTip.Tip="{x:Static loc:AppStrings.TtDpiBypassPreset}" SelectionChanged="cmbDpiPreset_SelectionChanged"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panSubscriptionsToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnSubscriptionsToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnSubscriptionsToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M6.18,15.64A2.18,2.18 0 0,1 8.36,17.82C8.36,19 7.42,19.93 6.18,19.93C4.94,19.93 4,19 4,17.82A2.18,2.18 0 0,1 6.18,15.64M4,4.44A15.56,15.56 0 0,1 19.56,20H16.9A13,13 0 0,0 4,7.1V4.44M4,10.1A9.9,9.9 0 0,1 13.9,20H11.25A7.33,7.33 0 0,0 4,12.75V10.1Z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblSubscriptionsTitle" Classes="settingTitle" Text="SUBSCRIPTIONS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock x:Name="lblSubscriptionsCount" Grid.Column="1" Text="0/10" FontSize="9" FontWeight="Bold" Foreground="#5A6270" LetterSpacing="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                        <Button x:Name="btnSubscriptionsExpander" Grid.Column="2" Classes="optBtn noHoverBg" BorderThickness="0" Background="Transparent" Padding="4,0" Margin="0,0,8,0" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" Focusable="False" Click="btnSubscriptionsToggle_Click">
+                                                            <PathIcon x:Name="icoSubscriptionsExpander" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                                <PathIcon.Transitions>
+                                                                    <Transitions>
+                                                                        <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                    </Transitions>
+                                                                </PathIcon.Transitions>
+                                                            </PathIcon>
+                                                        </Button>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+                                            <Border x:Name="panSubscriptions" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15" Spacing="0">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <Border x:Name="panSubscriptionBarBox" Grid.Column="0" Background="#CC0A0C0F" BorderBrush="#242E38" BorderThickness="1" CornerRadius="5" Height="32" Padding="3,3,0,0" ClipToBounds="True">
+                                                            <Grid ColumnDefinitions="27,*">
+                                                                <Border x:Name="panSubscriptionAddChip" Grid.Column="0" Classes="subChip" Width="24" Height="24" Margin="0,0,3,0" VerticalAlignment="Top">
+                                                                    <Button x:Name="btnSubscriptionAdd" Classes="subAdd" Click="SubscriptionAdd_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionAdd}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                                                        <PathIcon Data="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" Width="12" Height="12" Foreground="#A0AEC0"/>
+                                                                    </Button>
+                                                                </Border>
+                                                                <ScrollViewer Grid.Column="1" x:Name="subsScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" BringIntoViewOnFocusChange="False" ClipToBounds="True" ScrollChanged="SubscriptionsScroller_ScrollChanged" SizeChanged="SubscriptionsScroller_SizeChanged">
+                                                                    <ItemsControl x:Name="lstSubscriptions" ItemTemplate="{StaticResource SubscriptionChipTemplate}" SizeChanged="SubscriptionsChips_SizeChanged">
+                                                                        <ItemsControl.ItemsPanel>
+                                                                            <ItemsPanelTemplate>
+                                                                                <StackPanel Orientation="Horizontal"/>
+                                                                            </ItemsPanelTemplate>
+                                                                        </ItemsControl.ItemsPanel>
+                                                                    </ItemsControl>
+                                                                </ScrollViewer>
+                                                            </Grid>
+                                                        </Border>
+                                                        <Button x:Name="btnSubscriptionScroll" Grid.Column="1" Classes="subScroll" Click="SubscriptionScroll_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionScrollRight}" Margin="6,0,0,0" VerticalAlignment="Center" IsVisible="False">
+                                                            <Panel>
+                                                                <PathIcon x:Name="icoSubscriptionScrollRight" Data="M8.59,16.59L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.59Z" Width="12" Height="12"/>
+                                                                <PathIcon x:Name="icoSubscriptionScrollLeft" Data="M15.41,16.59L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.59Z" Width="12" Height="12" IsVisible="False"/>
+                                                            </Panel>
+                                                        </Button>
+                                                    </Grid>
+                                                    <Border x:Name="pnlSubscriptionActions" Height="24" Background="Transparent" Margin="0,10,0,0">
+                                                        <Grid ColumnDefinitions="*,*,*,*">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4,0,0,4">
+                                                                <Button x:Name="btnSubscriptionPingAll" Classes="seg" Click="SubscriptionPingAll_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionPingAll}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                        <PathIcon Data="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.12,4.34 1,6.6L3.2,9.2C5.61,7.55 8.68,6.6 12,6.6C15.32,6.6 18.39,7.55 20.8,9.2L23,6.6C19.88,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.5C8.08,12.28 9.95,11.6 12,11.6C14.05,11.6 15.92,12.28 17.4,13.5L19.2,11.4C17.19,9.89 14.7,9 12,9Z" Width="11" Height="11"/>
+                                                                        <TextBlock x:Name="lblSubscriptionPingAll" Text="PING ALL" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </Border>
+                                                            <Border Grid.Column="1" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1">
+                                                                <Button x:Name="btnSubscriptionUdpPingAll" Classes="seg" Click="SubscriptionUdpPingAll_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionUdpPingAll}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                        <PathIcon Data="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.12,4.34 1,6.6L3.2,9.2C5.61,7.55 8.68,6.6 12,6.6C15.32,6.6 18.39,7.55 20.8,9.2L23,6.6C19.88,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.5C8.08,12.28 9.95,11.6 12,11.6C14.05,11.6 15.92,12.28 17.4,13.5L19.2,11.4C17.19,9.89 14.7,9 12,9Z" Width="11" Height="11"/>
+                                                                        <TextBlock x:Name="lblSubscriptionUdpPingAll" Text="UDP PING ALL" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </Border>
+                                                            <Border Grid.Column="2" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1">
+                                                                <Button x:Name="btnSubscriptionRefresh" Classes="seg" Click="SubscriptionRefreshAll_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionRefresh}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                        <PathIcon Data="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z" Width="11" Height="11"/>
+                                                                        <TextBlock x:Name="lblSubscriptionRefresh" Text="REFRESH" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </Border>
+                                                            <Border Grid.Column="3" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" CornerRadius="0,4,4,0">
+                                                                <ToggleButton x:Name="togSubscriptionPool" Classes="seg poolToggle" IsCheckedChanged="togSubscriptionPool_IsCheckedChanged" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionAddToPool}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                        <PathIcon Data="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" Width="11" Height="11"/>
+                                                                        <TextBlock x:Name="lblSubscriptionPool" Text="ADD TO THE POOL" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                                    </StackPanel>
+                                                                </ToggleButton>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
+                                                    <Border x:Name="pnlSubscriptionLocalAdd" Background="Transparent" BorderThickness="0" Padding="0" MaxHeight="0" Opacity="0" ClipToBounds="True" IsHitTestVisible="False">
+                                                        <Border.Transitions>
+                                                            <Transitions>
+                                                                <DoubleTransition Property="MaxHeight" Duration="0:0:0.22" Easing="CubicEaseOut"/>
+                                                                <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut"/>
+                                                            </Transitions>
+                                                        </Border.Transitions>
+                                                        <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto" Height="28" Margin="0,10,0,0">
+                                                            <TextBox x:Name="txtSubscriptionLocalConfigs" Grid.Column="0" MinHeight="28" Height="28" AcceptsReturn="False" PlaceholderText="vless:// / vmess:// / ..." Background="#1A1C20" BorderBrush="#2D3748" BorderThickness="1" FontFamily="Consolas" FontSize="11" CornerRadius="4,0,0,4" VerticalContentAlignment="Center" Margin="0"/>
+                                                            <Button x:Name="btnSubscriptionLocalImport" Grid.Column="1" Click="SubscriptionLocalImport_Click" FontSize="9" FontWeight="Bold" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" Width="34" MinWidth="0" Height="28" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" CornerRadius="0" Padding="0" ToolTip.Tip="{x:Static loc:AppStrings.ImportConfigTooltip}">
+                                                                <PathIcon Data="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" Width="12" Height="12"/>
+                                                                <Button.Styles>
+                                                                    <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                        <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                        <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
+                                                                    </Style>
+                                                                </Button.Styles>
+                                                            </Button>
+                                                            <Button x:Name="btnSubscriptionLocalBuild" Grid.Column="2" Click="SubscriptionLocalBuild_Click" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" Width="34" MinWidth="0" Height="28" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" CornerRadius="0" Padding="0" ToolTip.Tip="{x:Static loc:AppStrings.BuilderNewTooltip}">
+                                                                <PathIcon Data="M8,12H16V14H8V12M10,20H6V4H13V9H18V12.03C18.83,11.8 19.74,12 20.5,12.35V8L14,2H6C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H10V20M19.7,14.35L17.3,16.75L20.25,19.7L22.65,17.3C23.05,16.9 23.05,16.25 22.65,15.85L21.15,14.35C20.75,13.95 20.1,13.95 19.7,14.35M16.5,17.55L13,21.05V24H16L19.55,20.45L16.5,17.55Z" Width="12" Height="12" Foreground="#A0AEC0"/>
+                                                                <Button.Styles>
+                                                                    <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                        <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                    </Style>
+                                                                    <Style Selector="Button:pointerover PathIcon">
+                                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                    </Style>
+                                                                </Button.Styles>
+                                                            </Button>
+                                                            <Button x:Name="btnSubscriptionLocalEdit" Grid.Column="3" Click="SubscriptionLocalEdit_Click" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" Width="34" MinWidth="0" Height="28" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" CornerRadius="0" Padding="0" ToolTip.Tip="{x:Static loc:AppStrings.BuilderEditTooltip}">
+                                                                <PathIcon Data="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z" Width="10.2" Height="10.2" Foreground="#A0AEC0"/>
+                                                                <Button.Styles>
+                                                                    <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                        <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                    </Style>
+                                                                    <Style Selector="Button:pointerover PathIcon">
+                                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                    </Style>
+                                                                </Button.Styles>
+                                                            </Button>
+                                                            <Button x:Name="btnSubscriptionLocalAdd" Grid.Column="4" Click="SubscriptionLocalAdd_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtSubscriptionLocalAdd}" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" Width="34" MinWidth="0" Height="28" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" CornerRadius="0,4,4,0" Padding="0">
+                                                                <PathIcon Data="M17,3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V7L17,3M12,19A3,3 0 0,1 9,16A3,3 0 0,1 12,13A3,3 0 0,1 15,16A3,3 0 0,1 12,19M15,9H5V5H15V9Z" Width="12" Height="12" Foreground="#A0AEC0"/>
+                                                                <Button.Styles>
+                                                                    <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                        <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                    </Style>
+                                                                    <Style Selector="Button:pointerover PathIcon">
+                                                                        <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                                    </Style>
+                                                                </Button.Styles>
+                                                            </Button>
+                                                        </Grid>
+                                                    </Border>
+                                                    <Border x:Name="panSubscriptionList" Background="#CC0A0C0F" BorderBrush="#242E38" BorderThickness="1" CornerRadius="8" Padding="7" Height="150" Margin="0,10,0,0">
+                                                        <Grid>
+                                                            <StackPanel x:Name="pnlSubscriptionEmpty" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                <TextBlock x:Name="lblSubscriptionEmpty" Text="NO SUBSCRIPTIONS YET" FontSize="11" FontWeight="SemiBold" Foreground="#5A6270" LetterSpacing="1" VerticalAlignment="Center" TextAlignment="Center"/>
+                                                            </StackPanel>
+                                                            <ListBox x:Name="lstSubscriptionConfigs" Classes="subConfigList"
+                                                                     ItemTemplate="{StaticResource SubscriptionConfigRowTemplate}"
+                                                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                                                     SelectionMode="Single" Focusable="False" IsTabStop="False"
+                                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                                                <ListBox.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <VirtualizingStackPanel/>
+                                                                    </ItemsPanelTemplate>
+                                                                </ListBox.ItemsPanel>
+                                                            </ListBox>
+                                                        </Grid>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+
+                                        </StackPanel>
+
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panWarpProtocol" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8">
                                                 <Grid ColumnDefinitions="*,Auto" MinHeight="36">
                                                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                                         <PathIcon Data="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" Width="14" Height="14" Foreground="#8B949E"/>

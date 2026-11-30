@@ -277,7 +277,7 @@ namespace CrimsonX.Services
             if (selectedBinding.HasAny && plan.ConfigEndpoints.All(endpoint => endpoint.IsDefault))
                 plan.FallbackReason = "adapter";
             plan.Default = plan.ConfigEndpoints[0];
-            plan.StartNow.Add(plan.Default);
+            plan.StartNow.AddRange(plan.ConfigEndpoints);
             return plan;
         }
     }

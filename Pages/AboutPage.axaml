@@ -29,7 +29,7 @@
                                 <TextBlock Text="CrimsonX" FontSize="20" FontWeight="Bold" Foreground="#E2E8F0"/>
                                 <TextBlock x:Name="lblAboutCreator" Text="Creator: @RichTitan" FontSize="12" FontWeight="SemiBold" Foreground="#8B949E" Margin="0,2,0,0"/>
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,1,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="lblAboutLicense" Text="License: Proprietary (EULA)" FontSize="11" FontWeight="Normal" Foreground="#A0AEC0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="lblAboutLicense" Text="License: PolyForm Strict 1.0.0" FontSize="11" FontWeight="Normal" Foreground="#A0AEC0" VerticalAlignment="Center"/>
                                     <Button x:Name="btnViewEula" Click="BtnViewEula_Click" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" VerticalAlignment="Center" FontSize="10" FontWeight="SemiBold" Foreground="#63B3ED" Content="VIEW EULA"/>
                                 </StackPanel>
                             </StackPanel>

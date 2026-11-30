@@ -9,21 +9,30 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:dialogs="clr-namespace:CrimsonX.Dialogs"
+        xmlns:controls="clr-namespace:CrimsonX.Controls"
         x:Class="CrimsonX.Dialogs.CustomProxyHintDialog"
         Title="How to use the custom proxy"
-        Width="930" SizeToContent="Height" MaxHeight="520"
+        Width="630" SizeToContent="Height" MaxHeight="600"
         CanResize="False" CanMinimize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="#1E1E1E" Foreground="White"
-        FontFamily="Segoe UI, Tahoma, sans-serif"
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        Icon="avares://CrimsonX/Assets/CrimsonX.ico"
+        Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif"
         KeyDown="Dialog_KeyDown">
 
-    <Grid Margin="5">
+    <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
+        <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+        <Grid RowDefinitions="30,*">
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <Grid ColumnDefinitions="*, 5, *, 5, *, 5, *">
+            <controls:DialogTitleBar x:Name="titleBar" Grid.Row="0"/>
 
-                <!-- Step 01: paste a config or pick a saved one -->
-                <Border Grid.Column="0" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
+            <Grid Grid.Row="1" RowDefinitions="*,Auto" Margin="6,4,6,4">
+
+                <ScrollViewer x:Name="svSteps" Grid.Row="0" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto" FlowDirection="LeftToRight">
+                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,2">
+
+                        <!-- Step 01: paste a config or pick a saved one -->
+                        <Border Width="220" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
                     <Grid RowDefinitions="Auto, *, Auto">
                         <TextBlock x:Name="lblStep1Tag" Grid.Row="0" Text="STEP 01" FontSize="10" FontWeight="Bold" Foreground="#8B949E" LetterSpacing="1"/>
                         <TextBlock x:Name="lblStep1Text" Grid.Row="1" FontSize="12" Foreground="#C7D0DB" TextWrapping="Wrap" LineHeight="18"
@@ -37,8 +46,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Step 02: save the config -->
-                <Border Grid.Column="2" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
+                        <!-- Step 02: save the config -->
+                        <Border Width="220" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
                     <Grid RowDefinitions="Auto, *, Auto">
                         <TextBlock x:Name="lblStep2Tag" Grid.Row="0" Text="STEP 02" FontSize="10" FontWeight="Bold" Foreground="#8B949E" LetterSpacing="1"/>
                         <TextBlock x:Name="lblStep2Text" Grid.Row="1" FontSize="12" Foreground="#C7D0DB" TextWrapping="Wrap" LineHeight="18"
@@ -52,8 +61,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Step 03: point a protocol's routing at the custom proxy -->
-                <Border Grid.Column="4" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
+                        <!-- Step 03: point a protocol's routing at the custom proxy -->
+                        <Border Width="220" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
                     <Grid RowDefinitions="Auto, *, Auto">
                         <TextBlock x:Name="lblStep3Tag" Grid.Row="0" Text="STEP 03" FontSize="10" FontWeight="Bold" Foreground="#8B949E" LetterSpacing="1"/>
                         <TextBlock x:Name="lblStep3Text" Grid.Row="1" FontSize="12" Foreground="#C7D0DB" TextWrapping="Wrap" LineHeight="18"
@@ -67,8 +76,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Step 04 (optional): bind the proxy to one adapter -->
-                <Border Grid.Column="6" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
+                        <!-- Step 04 (optional): bind the proxy to one adapter -->
+                        <Border Width="220" Background="#141414" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="5">
                     <Grid RowDefinitions="Auto, *, Auto">
                         <TextBlock x:Name="lblStep4Tag" Grid.Row="0" Text="STEP 04 (OPTIONAL)" FontSize="10" FontWeight="Bold" Foreground="#8B949E" LetterSpacing="1"/>
                         <TextBlock x:Name="lblStep4Text" Grid.Row="1" FontSize="12" Foreground="#C7D0DB" TextWrapping="Wrap" LineHeight="18"
@@ -82,8 +91,24 @@
                     </Grid>
                 </Border>
 
-            </Grid>
-        </ScrollViewer>
+                    </StackPanel>
+                </ScrollViewer>
 
-    </Grid>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="2"
+                            Margin="0,2,0,0" FlowDirection="LeftToRight">
+                    <Button x:Name="btnPrev" Classes="dlgIconBtn" Click="Prev_Click">
+                        <PathIcon Data="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18Z"/>
+                    </Button>
+                    <Button x:Name="btnNext" Classes="dlgIconBtn" Click="Next_Click">
+                        <PathIcon Data="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18Z"/>
+                    </Button>
+                    <Button x:Name="btnHintClose" Classes="dlgIconBtn" Click="Close_Click">
+                        <PathIcon Data="M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12 19,6.41Z"/>
+                    </Button>
+                </StackPanel>
+
+            </Grid>
+        </Grid>
+        </Border>
+    </Border>
 </Window>

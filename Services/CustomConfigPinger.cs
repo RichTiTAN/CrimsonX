@@ -17,14 +17,19 @@ namespace CrimsonX.Services
 {
     public static class CustomConfigPinger
     {
-        public static async Task<ConfigTestResult> ProbeAsync(string raw, AppConfig cfg, string adapterName, string adapterIp, CancellationToken ct)
+        public static async Task<ConfigTestResult> ProbeAsync(string raw, AppConfig cfg, string adapterName, string adapterIp, CancellationToken ct, bool useConfiguredAdapter = true)
         {
             string text = (raw ?? "").Trim();
             if (text.Length == 0 || cfg == null) return new ConfigTestResult { Link = raw ?? "" };
+            if (useConfiguredAdapter && string.IsNullOrWhiteSpace(adapterName) && string.IsNullOrWhiteSpace(adapterIp))
+                (adapterName, adapterIp) = XrayConfigWriter.ProbeAdapter(cfg);
             string bindIp = !string.IsNullOrWhiteSpace(adapterIp)
                 ? adapterIp.Trim()
-                : XrayConfigWriter.ProbeSendThrough(cfg);
-            if (TunnelConfigParser.TryParse(text, out var tunnel) && tunnel != null && TunnelTcpProbe.IsTcpProbeKind(tunnel))
+                : useConfiguredAdapter ? XrayConfigWriter.ProbeSendThrough(cfg) : "";
+            bool tunnelRead = TunnelConfigParser.TryParse(text, out var tunnel) && tunnel != null;
+            if (tunnelRead && tunnel.RequiresAwg)
+                return await AwgConfigTester.TestAsync(tunnel, cfg, adapterName, adapterIp, ct).ConfigureAwait(false);
+            if (tunnelRead && TunnelTcpProbe.IsTcpProbeKind(tunnel))
             {
                 var tcp = await Task.Run(() => TunnelTcpProbe.Probe(tunnel, bindIp, TunnelTcpProbe.DefaultTimeoutMs), ct).ConfigureAwait(false);
                 string route = TunnelTcpProbe.RouteText(bindIp);
@@ -39,18 +44,19 @@ namespace CrimsonX.Services
             if (ConfigConverter.TryXrayChain(text, out var chainHops, out _, out _) && chainHops.Count > 1)
             {
                 string chainDoc = ApplyBindAddress(ConfigConverter.BuildXrayChain(chainHops), bindIp);
-                var chainResult = await ConfigTester.TestConfigAsync(chainDoc, cfg, ct).ConfigureAwait(false);
+                var chainResult = await ConfigTester.TestTcpOnlyAsync(chainDoc, cfg, ct, bindIp, probeAttempts: 1, useConfiguredAdapter: useConfiguredAdapter).ConfigureAwait(false);
                 chainResult.Link = text;
                 return chainResult;
             }
             string xrayJson = XrayDocumentFor(text);
             if (xrayJson.Length > 0)
             {
-                var xrayResult = await ConfigTester.TestConfigAsync(ApplyBindAddress(xrayJson, bindIp), cfg, ct).ConfigureAwait(false);
+                var xrayResult = await ConfigTester.TestTcpOnlyAsync(ApplyBindAddress(xrayJson, bindIp), cfg, ct, bindIp, probeAttempts: 1, useConfiguredAdapter: useConfiguredAdapter).ConfigureAwait(false);
+                xrayResult.Link = text;
                 if (xrayResult.Success) return xrayResult;
                 if (xrayResult.Kind == ConfigPingKind.Slow) return xrayResult;
-                if (TunnelConfigParser.TryParse(text, out var wireGuard) && wireGuard != null && TunnelTcpProbe.IsWireGuard(wireGuard))
-                    return await TcpFallbackAsync(wireGuard, xrayResult, bindIp, ct).ConfigureAwait(false);
+                if (tunnelRead && TunnelTcpProbe.IsWireGuard(tunnel))
+                    return await TcpFallbackAsync(tunnel, xrayResult, bindIp, ct).ConfigureAwait(false);
                 if (ConfigConverter.TrySingboxOutbound(text, out string sbOutbound, out _, out _) && sbOutbound.Length > 0)
                 {
                     var sbResult = await SingboxConfigTester.TestOutboundAsync(sbOutbound, cfg, adapterName, adapterIp, ct).ConfigureAwait(false);

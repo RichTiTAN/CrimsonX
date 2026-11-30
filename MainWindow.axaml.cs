@@ -138,6 +138,7 @@ public partial class MainWindow : Window
                 }
                 Opacity = 1;
             }
+            this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.MigrateRulesOnStartup();
             StartUpdateCheck();
             if (_cfg.StartMinimized)
             {

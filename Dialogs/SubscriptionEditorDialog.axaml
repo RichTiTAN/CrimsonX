@@ -1,0 +1,63 @@
+<!--
+  CrimsonX - source available software.
+  Copyright (C) 2026 RichTiTAN. All rights reserved.
+  Licensed under the PolyForm Strict License 1.0.0.
+  https://polyformproject.org/licenses/strict/1.0.0
+  Licensing: CrimsonVPN.Support@proton.me
+-->
+
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:CrimsonX.Controls"
+        x:Class="CrimsonX.Dialogs.SubscriptionEditorDialog"
+        Title="SUBSCRIPTION"
+        Width="400" SizeToContent="Height" MaxHeight="720"
+        CanResize="False" CanMinimize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        Icon="avares://CrimsonX/Assets/CrimsonX.ico"
+        Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif"
+        KeyDown="Dialog_KeyDown">
+
+    <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
+        <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+        <Grid RowDefinitions="30,*">
+
+            <controls:DialogTitleBar x:Name="titleBar" Grid.Row="0"/>
+
+            <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,Auto" Margin="12">
+
+                <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,14">
+                    <TextBlock x:Name="lblEditorName" Text="NAME" FontSize="10" FontWeight="Bold"
+                               Foreground="#8B949E" LetterSpacing="1"/>
+                    <TextBox x:Name="txtEditorName" MinHeight="28" Height="28" FontSize="12"
+                             Background="#1A1C20" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4"
+                             Padding="9,0" VerticalContentAlignment="Center"/>
+                </StackPanel>
+
+                <StackPanel x:Name="pnlEditorLink" Grid.Row="1" Spacing="6" Margin="0,0,0,14">
+                    <TextBlock x:Name="lblEditorLink" Text="SUBSCRIPTION LINK (OPTIONAL)" FontSize="10" FontWeight="Bold"
+                               Foreground="#8B949E" LetterSpacing="1"/>
+                    <TextBox x:Name="txtEditorLink" MinHeight="28" Height="28" FontFamily="Consolas" FontSize="11" FlowDirection="LeftToRight"
+                             Background="#1A1C20" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4"
+                             Padding="9,0" VerticalContentAlignment="Center"/>
+                    <TextBlock x:Name="lblEditorLinkHint" FontSize="10" Foreground="#5A6270" TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <TextBlock x:Name="lblEditorError" Grid.Row="2" IsVisible="False" Foreground="#FC8181"
+                           FontSize="11" TextWrapping="Wrap" Margin="0,0,0,14"/>
+
+                <Border Grid.Row="3" Classes="dlgActionBox" HorizontalAlignment="Right">
+                    <Grid ColumnDefinitions="Auto,1,Auto">
+                        <Button x:Name="btnEditorSave" Grid.Column="0" Classes="dlgAction primary"
+                                Content="SAVE" Click="Save_Click" CornerRadius="4,0,0,4" MinWidth="88"/>
+                        <Border Grid.Column="1" Background="#2D3748"/>
+                        <Button x:Name="btnEditorCancel" Grid.Column="2" Classes="dlgAction"
+                                Content="CANCEL" Click="Cancel_Click" CornerRadius="0,4,4,0" MinWidth="88"/>
+                    </Grid>
+                </Border>
+
+            </Grid>
+        </Grid>
+        </Border>
+    </Border>
+</Window>

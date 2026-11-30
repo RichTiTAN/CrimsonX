@@ -102,8 +102,18 @@ namespace CrimsonX.Services
         {
             localAnswer = "";
             var system = SafeResolve(SystemResolver, host);
-            if (system.Count == 0) return Array.Empty<string>();
-            if (system.Any(address => !BootstrapDns.IsPrivateAddress(address))) return Array.Empty<string>();
+            if (system.Count == 0)
+            {
+                SimpleLogger.LogFirst($"host-unresolved|{host}",
+                    $"[DNS] {host} did not resolve locally; the engine will dial the hostname");
+                return Array.Empty<string>();
+            }
+            if (system.Any(address => !BootstrapDns.IsPrivateAddress(address)))
+            {
+                SimpleLogger.LogFirst($"host-kept|{host}",
+                    $"[DNS] {host} kept as hostname (the system answer looks public)");
+                return Array.Empty<string>();
+            }
             localAnswer = system[0];
             var doh = SafeResolve(DohResolver, host, sourceAddress);
             if (doh.Count == 0) return Array.Empty<string>();

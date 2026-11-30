@@ -1147,7 +1147,9 @@ namespace CrimsonX.Services
             if (!TunnelConfigParser.TryParse(text, out var tunnel) || tunnel?.Endpoint == null) return false;
             string type = tunnel.Endpoint["type"]?.ToString() ?? "";
             if (!type.Equals("openvpn-client", StringComparison.OrdinalIgnoreCase)
-                && !type.Equals("openvpn", StringComparison.OrdinalIgnoreCase)) return false;
+                && !type.Equals("openvpn", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("wireguard", StringComparison.OrdinalIgnoreCase)
+                && !type.Equals("awg", StringComparison.OrdinalIgnoreCase)) return false;
 
             bool crlf = text.Contains("\r\n");
             string[] lines = text.Replace("\r\n", "\n").Split('\n');

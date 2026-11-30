@@ -9,41 +9,39 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:dialogs="clr-namespace:CrimsonX.Dialogs"
+        xmlns:controls="clr-namespace:CrimsonX.Controls"
         x:Class="CrimsonX.Dialogs.ConfirmDialog"
         x:DataType="dialogs:ConfirmDialog"
         Title="{Binding DialogTitle}"
-        Width="440" SizeToContent="Height"
+        Width="480" SizeToContent="Height"
         CanResize="False" CanMinimize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="#1E1E1E" Foreground="White"
-        FontFamily="Segoe UI, Tahoma, sans-serif">
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        Icon="avares://CrimsonX/Assets/CrimsonX.ico"
+        Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif">
 
-    <Grid RowDefinitions="Auto,Auto" Margin="25">
+    <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
+        <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+        <Grid RowDefinitions="30,Auto">
 
-        <TextBlock Grid.Row="0" Text="{Binding DialogMessage}" TextWrapping="Wrap" FontSize="13"
-                   Margin="0,0,0,22" LineHeight="20" MaxWidth="390"/>
+            <controls:DialogTitleBar Grid.Row="0" Title="{Binding DialogTitle}"/>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="{Binding YesText}" Click="Yes_Click"
-                    Background="#3A3F44" Foreground="#E2E8F0" FontWeight="Bold" Padding="20,6"
-                    FontSize="11" Cursor="Hand" CornerRadius="4">
-                <Button.Styles>
-                    <Style Selector="Button:pointerover /template/ ContentPresenter">
-                        <Setter Property="Background" Value="#2AFFFFFF"/>
-                        <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
-                    </Style>
-                </Button.Styles>
-            </Button>
-            <Button Content="{Binding NoText}" Click="No_Click"
-                    Background="#2D3748" Foreground="#A0AEC0" Padding="20,6"
-                    FontSize="11" Cursor="Hand" CornerRadius="4">
-                <Button.Styles>
-                    <Style Selector="Button:pointerover /template/ ContentPresenter">
-                        <Setter Property="Background" Value="#2AFFFFFF"/>
-                        <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
-                    </Style>
-                </Button.Styles>
-            </Button>
-        </StackPanel>
+            <Grid Grid.Row="1" RowDefinitions="Auto,Auto" Margin="14,14,14,12">
 
-    </Grid>
+                <TextBlock Grid.Row="0" Text="{Binding DialogMessage}" TextWrapping="Wrap" FontSize="13"
+                           Margin="0,0,0,20" LineHeight="20" MaxWidth="390"/>
+
+                <Border Grid.Row="1" Classes="dlgActionBox" HorizontalAlignment="Right">
+                    <Grid ColumnDefinitions="Auto,1,Auto">
+                        <Button Grid.Column="0" Classes="dlgAction primary" Content="{Binding YesText}"
+                                Click="Yes_Click" CornerRadius="4,0,0,4" MinWidth="72"/>
+                        <Border Grid.Column="1" Background="#2D3748"/>
+                        <Button Grid.Column="2" Classes="dlgAction" Content="{Binding NoText}"
+                                Click="No_Click" CornerRadius="0,4,4,0" MinWidth="72"/>
+                    </Grid>
+                </Border>
+
+            </Grid>
+        </Grid>
+        </Border>
+    </Border>
 </Window>

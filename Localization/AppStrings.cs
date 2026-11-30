@@ -475,6 +475,186 @@ namespace CrimsonX.Localization
 
         public static string SavedConfigsImportPlaceholder => "vless:// / vmess:// / ...";
 
+        public static string SubscriptionsTitle => IsPersian ? "اشتراک ها" : "SUBSCRIPTIONS";
+
+        public static string SubscriptionsEmpty => IsPersian ? "هنوز اشتراکی اضافه نشده است" : "NO SUBSCRIPTIONS YET";
+
+        public static string SubscriptionConfigsEmpty => IsPersian ? "این اشتراک کانفیگی ندارد" : "NO CONFIGS IN THIS SUBSCRIPTION";
+
+        public static string SubscriptionLinkPlaceholder => "https://...";
+
+        public static string SubscriptionPingAll => IsPersian ? "پینگ همه" : "PING ALL";
+
+        public static string SubscriptionUdpPingAll => IsPersian ? "پینگ UDP همه" : "UDP PING ALL";
+
+        public static string SubscriptionRefreshAll => IsPersian ? "به روزرسانی" : "REFRESH";
+
+        public static string SubscriptionFallbackName(int index) => IsPersian ? $"اشتراک {index:00}" : $"SUB {index:00}";
+
+        public static string SubscriptionCount(int used, int max) => $"{used}/{max}";
+
+        public static string ToastSubscriptionUnchanged => IsPersian ? "این اشتراک از قبل به روز است" : "The subscription is already up to date";
+
+        public static string ToastSubscriptionRemoved => IsPersian ? "اشتراک حذف شد" : "Subscription removed";
+
+        public static string SubscriptionDeleteConfirmTitle => IsPersian ? "حذف اشتراک" : "REMOVE SUBSCRIPTION";
+
+        public static string SubscriptionDeleteConfirmMessage => IsPersian
+            ? "«{0}» و {1} کانفیگ داخلش حذف شود؟ این کار قابل بازگشت نیست."
+            : "Remove \"{0}\" and the {1} config(s) it holds? This cannot be undone.";
+
+        public static string ToastSubscriptionFull => IsPersian ? "حداکثر ۱۰ اشتراک مجاز است" : "You can keep up to 10 subscriptions";
+
+        public static string ToastSubscriptionDuplicate => IsPersian ? "این اشتراک از قبل در لیست است" : "This subscription is already in the list";
+
+        public static string ToastSubscriptionInvalidUrl => IsPersian ? "یک لینک اشتراک http یا https وارد کنید" : "Enter an http(s) subscription link";
+
+        public static string ToastSubscriptionNoConfigs => IsPersian ? "اشتراک هیچ کانفیگی برنگرداند" : "The subscription returned no configs";
+
+        public static string ToastSubscriptionNotFound => IsPersian ? "اشتراک پیدا نشد" : "The subscription was not found";
+
+        public static string ToastSubscriptionFetchFailed => IsPersian ? "دریافت اشتراک ناموفق بود" : "The subscription could not be fetched";
+
+        public static string ToastSubscriptionPingFailed => IsPersian ? "پینگ اشتراک ناموفق بود" : "The subscription ping failed";
+
+        public static string ToastSubscriptionPingDone => IsPersian ? "{0} از {1} کانفیگ پاسخ داد" : "{0} of {1} configs answered";
+
+        public static string ToastSubscriptionPingTunnelsSkipped => IsPersian ? "{0} کانفیگ تونلی نادیده گرفته شد" : "{0} tunnel config(s) skipped";
+
+        public static string ToastSubscriptionAddedCount => IsPersian ? "اشتراک با {0} کانفیگ اضافه شد" : "Subscription added with {0} configs";
+
+        public static string ToastSubscriptionAddedLocal => IsPersian
+            ? "اشتراک اضافه شد. کانفیگ ها را در کادر پایین وارد کنید."
+            : "Subscription added. Paste its configs in the box below.";
+
+        public static string ToastSubscriptionUpdatedCount => IsPersian ? "اشتراک با {0} کانفیگ به روز شد" : "Subscription updated with {0} configs";
+
+        public static string SubscriptionAddToPool => IsPersian ? "افزودن به استخر" : "ADD TO THE POOL";
+
+        public static string ToastSubscriptionPoolEnabled => IsPersian
+            ? "این اشتراک هنگام اتصال اول از همه به روز و آزمایش می شود"
+            : "This subscription will be refreshed and tested first when connecting";
+
+        public static string ToastSubscriptionPoolDisabled => IsPersian
+            ? "این اشتراک دیگر هنگام اتصال اول از همه آزمایش نمی شود"
+            : "This subscription will no longer be used first when connecting";
+
+        public static string ToastSubscriptionPoolFailed => IsPersian
+            ? "ذخیره تنظیم استخر اشتراک ناموفق بود"
+            : "The subscription pool setting could not be saved";
+
+        public static string SubscriptionPoolWarningTitle => IsPersian ? "افزودن به استخر" : "ADD TO THE POOL";
+
+        public static string SubscriptionPoolWarningBody => IsPersian
+            ? "وقتی این گزینه روشن است، هر بار که وصل می شوید CrimsonX اول همین اشتراک را دوباره از لینکش می گیرد، سپس کانفیگ های تازه را قبل از کش محلی و منابع معمولی آزمایش می کند. اگر لینک کند باشد یا در دسترس نباشد، برنامه از کانفیگ های ذخیره شده قبلی استفاده می کند. اولین اتصال ممکن است طولانی تر شود، چون این اشتراک اول از همه آزمایش می شود و کانفیگ هایش در «کانفیگ های ذخیره شده» کپی نمی شوند. خاموش کردن این گزینه یا حذف اشتراک این رفتار را متوقف می کند."
+            : "While this is on, CrimsonX refreshes this subscription from its link every time you connect, then tests the fetched configs before the local cache and the normal sources. If the link is slow or unreachable, the app falls back to the configs already stored. The first connection can take longer because this subscription is tested first, and its configs are not copied into SAVED CONFIGS. Turning this off or deleting the subscription stops it.";
+
+        public static string SubscriptionPoolWarningBodyLocal => IsPersian
+            ? "وقتی این گزینه روشن است، هر بار که وصل می شوید CrimsonX کانفیگ های ذخیره شده همین اشتراک محلی را مستقیم و قبل از کش محلی و منابع معمولی آزمایش می کند. هیچ چیزی از لینک گرفته نمی شود. اولین اتصال ممکن است طولانی تر شود، چون این اشتراک اول از همه آزمایش می شود و کانفیگ هایش در «کانفیگ های ذخیره شده» کپی نمی شوند. خاموش کردن این گزینه یا حذف اشتراک این رفتار را متوقف می کند."
+            : "While this is on, CrimsonX tests this local subscription's stored configs directly, before the local cache and the normal sources. Nothing is fetched from a link. The first connection can take longer because this subscription is tested first, and its configs are not copied into SAVED CONFIGS. Turning this off or deleting the subscription stops it.";
+
+        public static string SubscriptionPoolWarningDontShow => IsPersian
+            ? "این هشدار دیگر نشان داده نشود"
+            : "Don't show this warning again";
+
+        public static string SubscriptionPoolWarningEnable => IsPersian ? "فعال کردن" : "ENABLE";
+
+        public static string SubscriptionOnlineFilter => IsPersian ? "آنلاین" : "ONLINE";
+
+        public static string SubscriptionLocalFilter => IsPersian ? "محلی" : "LOCAL";
+
+        public static string SubscriptionAddLabel => IsPersian ? "افزودن" : "ADD";
+
+        public static string SubscriptionsEmptyOnline => IsPersian ? "هنوز اشتراک آنلاینی اضافه نشده است" : "NO ONLINE SUBSCRIPTIONS YET";
+
+        public static string SubscriptionsEmptyLocal => IsPersian ? "هنوز اشتراک محلی اضافه نشده است" : "NO LOCAL SUBSCRIPTIONS YET";
+
+        public static string TtSubscriptionAdd => IsPersian ? "افزودن اشتراک جدید" : "Add a new subscription";
+
+        public static string TtSubscriptionScrollLeft => IsPersian ? "نمایش اشتراک های قبلی" : "Scroll subscriptions left";
+
+        public static string TtSubscriptionScrollRight => IsPersian ? "نمایش اشتراک های بعدی" : "Scroll subscriptions right";
+
+        public static string TtSubscriptionEdit => IsPersian ? "ویرایش نام یا منبع این اشتراک" : "Edit this subscription's name or source";
+
+        public static string SubscriptionEditorAddTitle => IsPersian ? "اشتراک جدید" : "NEW SUBSCRIPTION";
+
+        public static string SubscriptionEditorEditTitle => IsPersian ? "ویرایش اشتراک" : "EDIT SUBSCRIPTION";
+
+        public static string SubscriptionEditorAddOnlineTitle => IsPersian ? "اشتراک آنلاین جدید" : "NEW ONLINE SUBSCRIPTION";
+
+        public static string SubscriptionEditorAddLocalTitle => IsPersian ? "اشتراک محلی جدید" : "NEW LOCAL SUBSCRIPTION";
+
+        public static string SubscriptionEditorEditOnlineTitle => IsPersian ? "ویرایش اشتراک آنلاین" : "EDIT ONLINE SUBSCRIPTION";
+
+        public static string SubscriptionEditorEditLocalTitle => IsPersian ? "ویرایش اشتراک محلی" : "EDIT LOCAL SUBSCRIPTION";
+
+        public static string SubscriptionEditorNameLabel => IsPersian ? "نام" : "NAME";
+
+        public static string SubscriptionEditorLinkLabel => IsPersian ? "لینک اشتراک (اختیاری)" : "SUBSCRIPTION LINK (OPTIONAL)";
+
+        public static string SubscriptionEditorLocalLabel => IsPersian ? "کانفیگ ها" : "CONFIGS";
+
+        public static string SubscriptionEditorNamePlaceholder => IsPersian ? "مثلاً ارائه دهنده من" : "e.g. My provider";
+
+        public static string SubscriptionEditorLinkPlaceholder => "https://...";
+
+        public static string SubscriptionEditorLocalPlaceholder => IsPersian
+            ? "هر خط یک کانفیگ، یا یک کانفیگ JSON/OpenVPN چندخطی"
+            : "One config per line, or a multi-line JSON/OpenVPN config";
+
+        public static string SubscriptionEditorLinkHint => IsPersian
+            ? "اگر لینک را خالی بگذارید، کانفیگ ها را خودتان به این اشتراک اضافه می کنید. با ذخیره، لینک دریافت و کانفیگ هایش ذخیره می شوند."
+            : "Leave the link empty to add configs to this subscription yourself. When filled, the link is fetched and its configs are stored on save.";
+
+        public static string SubscriptionEditorLocalHint => IsPersian
+            ? "هر خط یک کانفیگ است. کانفیگ های چندخطی را با یک خط خالی از هم جدا کنید."
+            : "Each line is one config. Separate multi-line configs with a blank line.";
+
+        public static string SubscriptionEditorAdd => IsPersian ? "افزودن" : "ADD";
+
+        public static string SubscriptionEditorFetching => IsPersian ? "در حال دریافت..." : "FETCHING...";
+
+        public static string SubscriptionEditorErrorName => IsPersian ? "یک نام برای این اشتراک وارد کنید" : "Enter a name for this subscription";
+
+        public static string SubscriptionEditorErrorLink => IsPersian ? "یک لینک اشتراک http یا https معتبر وارد کنید" : "Enter a valid http(s) subscription link";
+
+        public static string SubscriptionEditorErrorFetch => IsPersian ? "دریافت اشتراک ناموفق بود" : "The subscription could not be fetched";
+
+        public static string SubscriptionEditorErrorNoConfigs => IsPersian ? "این اشتراک هیچ کانفیگی برنگرداند" : "The subscription returned no configs";
+
+        public static string SubscriptionEditorErrorLocalEmpty => IsPersian ? "حداقل یک کانفیگ معتبر وارد کنید" : "Enter at least one valid config";
+
+        public static string SubscriptionEditorErrorLocalInvalid => IsPersian ? "{0} خط کانفیگ معتبر نیست" : "{0} line(s) are not valid configs";
+
+        public static string SubscriptionEditorErrorDuplicateName => IsPersian ? "اشتراکی با این نام از قبل وجود دارد" : "A subscription with this name already exists";
+
+        public static string SubscriptionEditorErrorDuplicateUrl => IsPersian ? "این لینک اشتراک از قبل در لیست است" : "This subscription link is already in the list";
+
+        public static string ToastSubscriptionDuplicateName => IsPersian ? "این نام اشتراک قبلاً استفاده شده است" : "That subscription name is already in use";
+
+        public static string ToastSubscriptionDuplicateUrl => IsPersian ? "این لینک اشتراک قبلاً اضافه شده است" : "That subscription link is already in the list";
+
+        public static string ToastSubscriptionConfigsAdded => IsPersian ? "{0} کانفیگ اضافه شد" : "{0} config(s) added";
+
+        public static string ToastSubscriptionConfigsDuplicate => IsPersian ? "این کانفیگ ها از قبل در این اشتراک هستند" : "Those configs are already in this subscription";
+
+        public static string ToastSubscriptionConfigDeleted => IsPersian ? "کانفیگ از این اشتراک حذف شد" : "Config removed from this subscription";
+
+        public static string ToastSubscriptionConfigDeleteFailed => IsPersian ? "حذف کانفیگ ناموفق بود" : "The config could not be removed";
+
+        public static string ToastSubscriptionConfigRenamed => IsPersian ? "نام کانفیگ تغییر کرد" : "Config renamed";
+
+        public static string ToastSubscriptionConfigRenameFailed => IsPersian ? "این کانفیگ قابل تغییر نام نیست" : "This config cannot be renamed";
+
+        public static string ToastSubscriptionConfigUpdated => IsPersian ? "کانفیگ به روز شد" : "Config updated";
+
+        public static string ToastSubscriptionConfigEditFailed => IsPersian ? "این کانفیگ به روز نشد" : "The config could not be updated";
+
+        public static string TtSubscriptionConfigDelete => IsPersian ? "حذف این کانفیگ از اشتراک" : "Remove this config from the subscription";
+
+        public static string TtSubscriptionLocalAdd => IsPersian ? "افزودن این کانفیگ ها به اشتراک" : "Add these configs to the subscription";
+
         public static string ToastConfigNotForXray => IsPersian ? "این کانفیگ در این بخش کار نمی کند؛ xray نمی تواند آن را اجرا کند: " : "This config cannot be used here - xray cannot dial it: ";
 
         public static string ToastFinalMaskDropped => IsPersian
@@ -878,7 +1058,7 @@ namespace CrimsonX.Localization
 
         public static string AboutCreator => IsPersian ? "سازنده: RichTitan" : "Creator: @RichTitan";
 
-        public static string AboutLicense => IsPersian ? "لایسنس: اختصاصی (EULA)" : "License: Proprietary (EULA)";
+        public static string AboutLicense => IsPersian ? "لایسنس: PolyForm Strict 1.0.0" : "License: PolyForm Strict 1.0.0";
 
         public static string EulaTitle => IsPersian ? "توافق نامه مجوز کاربر نهایی" : "END USER LICENSE AGREEMENT";
 
@@ -1084,6 +1264,28 @@ namespace CrimsonX.Localization
 
         public static string TtSavedConfigsDelete => IsPersian ? "حذف از لیست ذخیره شده" : "Remove from the saved list";
 
+        public static string TtSubscriptions => IsPersian
+            ? "اشتراک های آنلاین و محلی را نگه دارید. هر اشتراک جداگانه ذخیره می شود، تا ده اشتراک پشتیبانی می شود و با حذف هر اشتراک همه کانفیگ های آن هم پاک می شوند."
+            : "Keep online and local subscriptions. Each one is stored separately, up to ten are supported, and removing a subscription deletes every config it held.";
+
+        public static string TtSubscriptionSelect => IsPersian ? "نمایش کانفیگ های این اشتراک" : "Show this subscription's configs";
+
+        public static string TtSubscriptionRefresh => IsPersian ? "دریافت دوباره این لینک و جایگزینی کانفیگ ها" : "Fetch the link again and replace the configs";
+
+        public static string TtSubscriptionDelete => IsPersian ? "حذف این اشتراک همراه با همه کانفیگ هایش" : "Remove this subscription and all of its configs";
+
+        public static string TtSubscriptionPingAll => IsPersian ? "آزمایش همه کانفیگ های این اشتراک" : "Test every config in this subscription";
+
+        public static string TtSubscriptionUdpPingAll => IsPersian ? "آزمایش UDP همه کانفیگ های این اشتراک" : "Test every config in this subscription over UDP";
+
+        public static string TtSubscriptionPingCancel => IsPersian ? "لغو آزمایش پینگ در حال اجرا" : "Cancel the running ping test";
+
+        public static string TtSubscriptionSaveConfig => IsPersian ? "این کانفیگ را در کانفیگ های ذخیره شده نگه دار" : "Save this config to SAVED CONFIGS";
+
+        public static string TtSubscriptionAddToPool => IsPersian
+            ? "هنگام هر اتصال، اول این اشتراک را دوباره می گیرد، کانفیگ هایش را آزمایش می کند و بعد به کش محلی و منابع معمولی می رود. اگر لینک در دسترس نباشد از کانفیگ های ذخیره شده استفاده می کند."
+            : "On every connect, refresh this subscription first, test its configs, then move on to the local cache and the normal sources. If the link cannot be refreshed, its stored configs are used.";
+
         public static string TtCustomConfigs => IsPersian
             ? "کانفیگ های شخصی خود را برای اتصال مستقیم وارد کنید. اگر دو کانفیگ معتبر باشند، برنامه مستقیم با هر دو وصل می شود. اگر یک کانفیگ معتبر باشد و «اجازه اتصال با یک کانفیگ» فعال باشد، فقط با همان یکی وصل می شود. در غیر این صورت، برنامه بهترین کانفیگ سرور را پیدا کرده و کنار کانفیگ شما از آن استفاده می کند. کانفیگ های شخصی در صورت خرابی به صورت خودکار جایگزین نمی شوند."
             : "Enter your own proxy configs for direct connection. If both configs are valid, the app connects with them immediately. If one is valid and 'Allow connecting with one config' is on, it connects with just that one. Otherwise the app finds the fastest server config and pairs it with yours. Custom configs will not be replaced automatically if they fail a connection health check.";
@@ -1107,6 +1309,23 @@ namespace CrimsonX.Localization
         public static string CustomConfigObfuscationTooltip => IsPersian
             ? "پیش از هر دست دادن اپن وی پی ان یا وایرگارد چند بسته پوشاننده ارسال می شود تا تونل با یک بسته قابل شناسایی آغاز نشود. فقط برای UDP است و کانفیگ های TCP دست نخورده می مانند. سرور این بسته ها را نادیده می گیرد و خود دست دادن تغییری نمی کند."
             : "Decoy datagrams are sent before every OpenVPN / WireGuard handshake, so the tunnel never opens with a recognisable first packet. UDP only - TCP configs are left untouched. The server ignores the decoys and the handshake itself is unchanged.";
+
+        public static string DpiBypassTitle => IsPersian ? "دور زدن DPI" : "DPI BYPASS";
+
+        public static string TtDpiBypass => IsPersian
+            ? "دست دادن TLS در همهٔ کانفیگ های TLS و REALITY و تونل های OpenVPN روی TCP تکه تکه می شود تا سامانهٔ DPI که امضای ClientHello را در متن ساده می بیند آن را چند تکه ببیند. این کار داخل خود موتورها انجام می شود و درایور لازم ندارد؛ تونل های UDP و ترافیکی که از برنامه بیرون می ماند دست نخورده می مانند. بعد از تغییر، اتصال را دوباره برقرار کنید."
+            : "Fragments the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel, so a DPI box that matches the plaintext ClientHello sees it in pieces. It runs inside the bundled engines, needs no driver, and leaves UDP tunnels and traffic that stays outside the app untouched. Reconnect after changing it.";
+
+        public static string TtDpiBypassPreset => IsPersian
+            ? "LIGHT یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ BALANCED علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ STRONG تکه های بیشتر و تاخیر طولانی تری دارد، برای فیلترهای سخت گیرتر."
+            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments and a longer wait, for stricter filters.";
+
+        public static string DpiBypassPresetName(string preset) => (preset ?? "").Trim().ToLowerInvariant() switch
+        {
+            "light"  => "LIGHT",
+            "strong" => "STRONG",
+            _        => "BALANCED"
+        };
 
 
         public static string OverlaySplitRegularTooltip => IsPersian ? "هدایت تمام ترافیک از طریق VPN، با رعایت قوانین تنظیم شده در این تب. این گزینه با انتخاب هر دو گزینه \"غیرفعال\" و \"اختصاصی\" در تب \"اسپلیت تانل\" فعال می شود." : "Route all traffic through the VPN, with respect to the rules set here. This option can be enabled with both \"DISABLED\" and \"EXCLUSIVE\" options in the \"Split Tunneling\" tab.";

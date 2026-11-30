@@ -20,6 +20,9 @@ Thumbs.db
 # Local secrets (private worker URLs + cache key) - never commit
 Services/AppSecrets.cs
 
+# The test project stays local and is never published
+CrimsonX.Tests/
+
 # Engine binaries ship inside the release ZIP and are built by tools\build-*.ps1
 Data/ipsec/*.exe
 Data/Xray/xray.exe

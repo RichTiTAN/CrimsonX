@@ -47,6 +47,9 @@ namespace CrimsonX.Services
             ["Oceania"]       = "oceania",
         };
 
+        private static readonly HashSet<string> NoMatchmakingRegionKeys =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "apex", "titanfall2", "marvelrivals", "iracing" };
+
         public static AppRulesSingboxResult Build(AppConfig config, ISet<string> skipCustomKeys = null, string proxyTag = "proxy")
         {
             var result = new AppRulesSingboxResult();
@@ -74,10 +77,13 @@ namespace CrimsonX.Services
                 var namesArray = names.ToArray();
                 if (!string.IsNullOrWhiteSpace(rule.Region)
                     && rule.Region != "ALL"
+                    && !NoMatchmakingRegionKeys.Contains(rule.DefaultKey ?? "")
                     && RegionToRuleSet.TryGetValue(rule.Region.Trim(), out var ruleSetFile))
                 {
-                    string ruleSetTag = "region-" + ruleSetFile;
                     usedRuleSets.Add(ruleSetFile);
+                    var otherFiles = RegionToRuleSet.Values.Where(f => f != ruleSetFile).ToArray();
+                    var otherTags = otherFiles.Select(f => "region-" + f).ToArray();
+                    foreach (var file in otherFiles) usedRuleSets.Add(file);
                     result.RouteRules.Add(new
                     {
                         type = "logical",
@@ -88,7 +94,12 @@ namespace CrimsonX.Services
                             new { network = "udp" },
                             new { port = new[] { 3478, 5349 }, invert = true },
                             new { ip_is_private = true, invert = true },
-                            new { rule_set = ruleSetTag, invert = true }
+                            new
+                            {
+                                type = "logical",
+                                mode = "or",
+                                rules = otherTags.Select(tag => (object)new { rule_set = tag }).ToArray()
+                            }
                         },
                         action = "reject"
                     });

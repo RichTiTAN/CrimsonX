@@ -114,8 +114,11 @@ namespace CrimsonX.Services
         public static JObject WithTagAndDial(JObject outbound, string tag, string adapterName, string adapterIp)
         {
             outbound["tag"] = tag;
-            if (!string.IsNullOrWhiteSpace(adapterName) && !string.Equals(adapterName, "Default", StringComparison.OrdinalIgnoreCase))
-                AdapterBindings.ApplySingboxBinding(outbound, AdapterBindings.Resolve(adapterName, adapterIp));
+            string name = (adapterName ?? "").Trim();
+            string ip = (adapterIp ?? "").Trim();
+            if (string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase)) name = "";
+            if (name.Length > 0 || ip.Length > 0)
+                AdapterBindings.ApplySingboxBinding(outbound, AdapterBindings.Resolve(name, ip));
             return outbound;
         }
 

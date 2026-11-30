@@ -39,30 +39,62 @@ namespace CrimsonX.Pages
         {
             if (_isInitializingSettings) return;
             var cfg = MainWindow.Instance?.Config;
-            bool textDirty = CustomConfigTextDirty(cfg);
-            _customConfigsTextDirty = textDirty;
-            bool dirty = textDirty;
+            string reason = "";
+            bool dirty = CustomConfigTextDirty(cfg);
+            _customConfigsTextDirty = dirty;
+            if (dirty) reason = "config text";
             if (cfg != null)
             {
                 var fetch = this.FindControl<ToggleButton>("togFetchConfigWhenOne");
-                if (fetch != null)
-                    dirty |= (fetch.IsChecked ?? false) != cfg.FetchConfigWhenOneProvided;
+                if (fetch != null && (fetch.IsChecked ?? false) != cfg.FetchConfigWhenOneProvided)
+                {
+                    dirty = true;
+                    if (reason.Length == 0) reason = "fetch switch";
+                }
 
                 var obfuscation = this.FindControl<ToggleButton>("togCustomConfigObfuscation");
-                if (obfuscation != null)
-                    dirty |= (obfuscation.IsChecked ?? false) != cfg.EnableCustomConfigObfuscation;
+                if (obfuscation != null && (obfuscation.IsChecked ?? false) != cfg.EnableCustomConfigObfuscation)
+                {
+                    dirty = true;
+                    if (reason.Length == 0) reason = "obfuscation switch";
+                }
 
                 var per = this.FindControl<ToggleButton>("togPerConfigAdapter");
                 bool perOn = per?.IsChecked == true;
-                dirty |= perOn != cfg.EnablePerConfigAdapters;
+                if (perOn != cfg.EnablePerConfigAdapters)
+                {
+                    dirty = true;
+                    if (reason.Length == 0) reason = "per-config switch";
+                }
                 if (perOn)
                 {
-                    dirty |= !string.Equals(StagedAdapterPick(1), (cfg.CustomConfig1Adapter ?? "").Trim(), StringComparison.Ordinal);
-                    dirty |= !string.Equals(StagedAdapterPick(2), (cfg.CustomConfig2Adapter ?? "").Trim(), StringComparison.Ordinal);
+                    if (!string.Equals(StagedAdapterPick(1), (cfg.CustomConfig1Adapter ?? "").Trim(), StringComparison.Ordinal))
+                    {
+                        dirty = true;
+                        if (reason.Length == 0) reason = "adapter 1";
+                    }
+                    if (!string.Equals(StagedAdapterPick(2), (cfg.CustomConfig2Adapter ?? "").Trim(), StringComparison.Ordinal))
+                    {
+                        dirty = true;
+                        if (reason.Length == 0) reason = "adapter 2";
+                    }
                 }
             }
+            bool wasDirty = _customConfigsDirty;
             _customConfigsDirty = dirty;
+            if (dirty && !wasDirty)
+                SimpleLogger.Log($"[CustomConfigs] pending changes: {reason}");
             UpdateCustomConfigsSubmitVisibility();
+        }
+
+        internal void ResyncCustomConfigsFromConfig()
+        {
+            var cfg = MainWindow.Instance?.Config;
+            if (cfg == null) return;
+            SyncCustomConfigSwitchesFromConfig();
+            ShowCustomConfigSlot(1, GetConfigRaw(cfg, 1));
+            ShowCustomConfigSlot(2, GetConfigRaw(cfg, 2));
+            SyncPerConfigAdapterPanel();
         }
 
         private bool CustomConfigTextDirty(AppConfig? cfg)

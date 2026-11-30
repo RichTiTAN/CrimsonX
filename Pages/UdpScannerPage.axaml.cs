@@ -125,7 +125,7 @@ namespace CrimsonX.Pages
             InitializeComponent();
             LoadOptions();
             ApplyLanguage();
-            HookReadoutInset();
+            HookLayoutUpdates();
         }
 
         private double _readoutInset;
@@ -156,14 +156,32 @@ namespace CrimsonX.Pages
             content.Padding = new Avalonia.Thickness(padding.Left, top, padding.Right, padding.Bottom);
         }
 
-        private void HookReadoutInset()
+        private void HookLayoutUpdates()
         {
             if (_readoutInsetHooked) return;
             var content = this.FindControl<Border>("udpContent");
             if (content == null) return;
             _udpContentPadding = content.Padding;
-            LayoutUpdated += (_, _) => ApplyReadoutInset();
+            LayoutUpdated += (_, _) =>
+            {
+                ApplyResultsCap();
+                ApplyReadoutInset();
+            };
             _readoutInsetHooked = true;
+        }
+
+        private double _appliedResultsCap = -1;
+
+        private void ApplyResultsCap()
+        {
+            var settings = this.FindControl<Border>("panTestingBox");
+            var results = this.FindControl<Border>("panResultsBox");
+            if (settings == null || results == null) return;
+            double cap = settings.DesiredSize.Height;
+            if (cap <= 0) return;
+            if (System.Math.Abs(cap - _appliedResultsCap) < 0.5) return;
+            _appliedResultsCap = cap;
+            results.MaxHeight = cap;
         }
 
         // ── Options ──

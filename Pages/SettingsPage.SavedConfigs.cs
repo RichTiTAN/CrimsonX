@@ -69,7 +69,20 @@ namespace CrimsonX.Pages
         public string EditTip { get; set; } = "";
         public string CopyTip { get; set; } = "";
         public string DeleteTip { get; set; } = "";
+        public string SaveTip { get; set; } = "";
         public string PingTip { get; set; } = "";
+
+        private bool _canPing = true;
+        public bool CanPing
+        {
+            get => _canPing;
+            set
+            {
+                if (_canPing == value) return;
+                _canPing = value;
+                Raise(nameof(CanPing));
+            }
+        }
 
         private string _pingText = "";
         public string PingText
@@ -85,17 +98,27 @@ namespace CrimsonX.Pages
             set { _pingBrush = value; Raise(nameof(PingBrush)); }
         }
 
-        public void SetPing(long ping, bool isTcp = false)
+        public void SetPing(long ping, bool isTcp = false, bool compact = false)
         {
-            string number = isTcp
-                ? CrimsonX.Localization.AppStrings.TcpPingPrefix + ping + "ms"
-                : $"{ping} ms";
+            string number = compact
+                ? $"{ping} ms"
+                : isTcp
+                    ? CrimsonX.Localization.AppStrings.TcpPingPrefix + ping + "ms"
+                    : $"{ping} ms";
             PingText = ping > 0 ? number : "-";
             PingBrush = ping <= 0 ? MutedBrush : ping <= 120 ? GoodBrush : ping <= 250 ? WeakBrush : BadBrush;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
         private void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    public class SavedConfigRow
+    {
+        public SavedConfigItem? Left { get; set; }
+        public SavedConfigItem? Right { get; set; }
+        public bool HasLeft => Left != null;
+        public bool HasRight => Right != null;
     }
 
     public partial class SettingsPage
@@ -239,17 +262,21 @@ namespace CrimsonX.Pages
                     });
                 }
             }
-            var left = new List<SavedConfigItem>();
-            var right = new List<SavedConfigItem>();
-            for (int i = 0; i < _savedConfigs.Count; i++)
+            var rows = new List<SavedConfigRow>((_savedConfigs.Count + 1) / 2);
+            for (int i = 0; i < _savedConfigs.Count; i += 2)
             {
-                if (i % 2 == 0) left.Add(_savedConfigs[i]);
-                else right.Add(_savedConfigs[i]);
+                rows.Add(new SavedConfigRow
+                {
+                    Left = _savedConfigs[i],
+                    Right = i + 1 < _savedConfigs.Count ? _savedConfigs[i + 1] : null
+                });
             }
-            var lstLeft = this.FindControl<ItemsControl>("lstSavedLeft");
-            if (lstLeft != null) lstLeft.ItemsSource = left;
-            var lstRight = this.FindControl<ItemsControl>("lstSavedRight");
-            if (lstRight != null) lstRight.ItemsSource = right;
+            var list = this.FindControl<ListBox>("lstSavedConfigs");
+            if (list != null)
+            {
+                list.ItemsSource = rows;
+                list.IsVisible = rows.Count > 0;
+            }
             var empty = this.FindControl<StackPanel>("pnlSavedEmpty");
             if (empty != null) empty.IsVisible = _savedConfigs.Count == 0;
             RefreshConfigCombos();
@@ -347,7 +374,8 @@ namespace CrimsonX.Pages
             try
             {
                 using var cts = new CancellationTokenSource(15000);
-                var res = await CustomConfigPinger.ProbeAsync(item.Raw, cfg, cfg.UdpScanAdapterName, cfg.UdpScanAdapterIp, cts.Token);
+                var adapter = XrayConfigWriter.ProbeAdapter(cfg);
+                var res = await CustomConfigPinger.ProbeAsync(item.Raw, cfg, adapter.Name, adapter.Ip, cts.Token, useConfiguredAdapter: false);
                 bool measured = res != null && res.Measured;
                 long ping = measured ? res.Ping : -1;
                 bool timedOut = !measured && res != null && res.TimedOut;

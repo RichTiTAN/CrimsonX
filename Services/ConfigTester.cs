@@ -138,7 +138,7 @@ namespace CrimsonX.Services
         public int StabilityPercent => (int)Math.Round(Stability * 100);
     }
 
-    public static class ConfigTester
+    public static partial class ConfigTester
     {
         private const int BackgroundFlowLogBatch = 5;
         private static int _backgroundFlowPasses;
@@ -153,6 +153,9 @@ namespace CrimsonX.Services
             if (IsBackgroundFlowLogBoundary(total))
                 SimpleLogger.Log($"[Flow] {total} configs passed the flow test.");
         }
+
+        internal static void ResetBackgroundFlowStats()
+            => Interlocked.Exchange(ref _backgroundFlowPasses, 0);
 
         internal static readonly string[] TestTargets = {
             "https://www.gstatic.com/generate_204"
@@ -622,7 +625,7 @@ namespace CrimsonX.Services
                             }
                         }
                     },
-                    ["outbounds"] = BuildSessionOutbounds(outboundJson, warp),
+                    ["outbounds"] = BuildSessionOutbounds(outboundJson, cfg, warp),
                     ["routing"] = new JObject
                     {
                         ["rules"] = new JArray
@@ -811,7 +814,7 @@ namespace CrimsonX.Services
                             ["tag"] = "in"
                         }
                     },
-                    ["outbounds"] = BuildSessionOutbounds(outboundJson, warp),
+                    ["outbounds"] = BuildSessionOutbounds(outboundJson, cfg, warp),
                     ["routing"] = new JObject
                     {
                         ["rules"] = new JArray
@@ -1260,7 +1263,7 @@ namespace CrimsonX.Services
                 AdapterBindings.ApplyXrayBinding(outbound, XrayConfigWriter.ProbeBinding(cfg));
         }
 
-        internal static JArray BuildSessionOutbounds(JObject outboundJson, WarpEndpoint? warp = null)
+        internal static JArray BuildSessionOutbounds(JObject outboundJson, AppConfig cfg, WarpEndpoint? warp = null)
         {
             var list = new JArray();
             var hops = new List<JObject>();
@@ -1299,11 +1302,15 @@ namespace CrimsonX.Services
                     list.Add(XrayConfigWriter.WarpOutbound(warp));
                 }
             }
+            foreach (var hop in list.OfType<JObject>())
+            {
+                DpiBypass.ApplyToXrayOutbound(hop, cfg);
+            }
             return list;
         }
 
         private static void LogBindNotice(string message) => SimpleLogger.LogFirst($"bind|{message}", message);
-        private static async Task<UdpTestSession> StartUdpTestSessionAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool stun = false, WarpEndpoint? warp = null)
+        private static async Task<UdpTestSession> StartUdpTestSessionAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool stun = false, WarpEndpoint? warp = null, bool useConfiguredAdapter = true)
         {
             var session = new UdpTestSession
             {
@@ -1321,7 +1328,7 @@ namespace CrimsonX.Services
                     outb["tag"] = "proxy";
                     string adapterIp = !string.IsNullOrWhiteSpace(sendThroughIp)
                         ? sendThroughIp!
-                        : XrayConfigWriter.ProbeSendThrough(cfg);
+                        : useConfiguredAdapter ? XrayConfigWriter.ProbeSendThrough(cfg) : "";
                     if (!string.IsNullOrWhiteSpace(adapterIp))
                     {
                         if (!IsAvailableAdapterAddress(adapterIp))
@@ -1367,7 +1374,7 @@ namespace CrimsonX.Services
                             }
                         }
                     },
-                    ["outbounds"] = BuildSessionOutbounds(outboundJson, warp),
+                    ["outbounds"] = BuildSessionOutbounds(outboundJson, cfg, warp),
                     ["routing"] = new JObject
                     {
                         ["rules"] = new JArray
@@ -1409,17 +1416,17 @@ namespace CrimsonX.Services
                 return null;
             }
         }
-        public static Task<ConfigTestResult> TestUdpOnlyAsync(string link, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false)
-            => TestRelayOnlyAsync(link, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: false);
+        public static Task<ConfigTestResult> TestUdpOnlyAsync(string link, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false, int probeAttempts = ProbeAttempts, bool useConfiguredAdapter = true)
+            => TestRelayOnlyAsync(link, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: false, probeAttempts: probeAttempts, useConfiguredAdapter: useConfiguredAdapter);
 
-        public static Task<ConfigTestResult> TestTcpOnlyAsync(string link, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false)
-            => TestRelayOnlyAsync(link, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: true);
+        public static Task<ConfigTestResult> TestTcpOnlyAsync(string link, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false, int probeAttempts = ProbeAttempts, bool useConfiguredAdapter = true)
+            => TestRelayOnlyAsync(link, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: true, probeAttempts: probeAttempts, useConfiguredAdapter: useConfiguredAdapter);
 
-        private static async Task<ConfigTestResult> TestRelayOnlyAsync(string link, AppConfig cfg, CancellationToken ct, string? sendThroughIp, bool measureHttpPing, bool stun, bool warmUpFirst, bool tcp)
+        private static async Task<ConfigTestResult> TestRelayOnlyAsync(string link, AppConfig cfg, CancellationToken ct, string? sendThroughIp, bool measureHttpPing, bool stun, bool warmUpFirst, bool tcp, int probeAttempts = ProbeAttempts, bool useConfiguredAdapter = true)
         {
             var res = new ConfigTestResult { Link = link };
             string outboundJsonStr;
-            var adapter = TestAdapter(cfg);
+            var adapter = useConfiguredAdapter ? TestAdapter(cfg) : (Name: "", Ip: "");
             string testAdapterName = adapter.Name;
             string testAdapterIp   = adapter.Ip;
             if (!string.IsNullOrWhiteSpace(sendThroughIp) && IsAvailableAdapterAddress(sendThroughIp!))
@@ -1449,10 +1456,10 @@ namespace CrimsonX.Services
             UdpTestSession session = null;
             try
             {
-                session = await StartUdpTestSessionAsync(outboundJsonStr, cfg, ct, sendThroughIp, stun).ConfigureAwait(false);
+                session = await StartUdpTestSessionAsync(outboundJsonStr, cfg, ct, sendThroughIp, stun, useConfiguredAdapter: useConfiguredAdapter).ConfigureAwait(false);
                 if (session == null) return res;
-                if (tcp) await ProbeOverTcpAsync(res, session.HttpPort, ct).ConfigureAwait(false);
-                else await ProbeOverUdpAsync(res, session.HttpPort, session.UdpPort, warmUpFirst, measureHttpPing, stun, ct).ConfigureAwait(false);
+                if (tcp) await ProbeOverTcpAsync(res, session.HttpPort, ct, probeAttempts).ConfigureAwait(false);
+                else await ProbeOverUdpAsync(res, session.HttpPort, session.UdpPort, warmUpFirst, measureHttpPing, stun, ct, probeAttempts).ConfigureAwait(false);
                 return res;
             }
             catch (OperationCanceledException)
@@ -1474,8 +1481,9 @@ namespace CrimsonX.Services
                 try { tunnelLease?.Dispose(); } catch { }
             }
         }
-        private static async Task ProbeOverUdpAsync(ConfigTestResult res, int httpPort, int udpPort, bool warmUpFirst, bool measureHttpPing, bool stun, CancellationToken ct)
+        private static async Task ProbeOverUdpAsync(ConfigTestResult res, int httpPort, int udpPort, bool warmUpFirst, bool measureHttpPing, bool stun, CancellationToken ct, int probeAttempts = ProbeAttempts)
         {
+            int attempts = probeAttempts > 0 ? probeAttempts : ProbeAttempts;
             long bestPing = long.MaxValue;
             int okCount = 0;
             using (var probeSocket = new UdpClient())
@@ -1483,9 +1491,9 @@ namespace CrimsonX.Services
                 bool measure = !warmUpFirst || await WarmUpAsync(udpPort, probeSocket, ct, stun).ConfigureAwait(false);
                 if (measure)
                 {
-                    var samples = new long[ProbeAttempts];
+                    var samples = new long[attempts];
                     int taken = 0;
-                    for (int i = 0; i < ProbeAttempts; i++)
+                    for (int i = 0; i < attempts; i++)
                     {
                         ct.ThrowIfCancellationRequested();
                         var (ok, rtt) = await ProbeUdpAsync(udpPort, ct, TimeoutMs, probeSocket, requireNtpReply: !stun, stun: stun).ConfigureAwait(false);
@@ -1518,15 +1526,16 @@ namespace CrimsonX.Services
         internal static long MedianOfSorted(long[] sorted, int count)
             => count % 2 == 1 ? sorted[count / 2] : (sorted[count / 2 - 1] + sorted[count / 2]) / 2;
 
-        private static async Task ProbeOverTcpAsync(ConfigTestResult res, int httpPort, CancellationToken ct)
+        private static async Task ProbeOverTcpAsync(ConfigTestResult res, int httpPort, CancellationToken ct, int probeAttempts = ProbeAttempts)
         {
+            int attempts = probeAttempts > 0 ? probeAttempts : ProbeAttempts;
             res.UdpOk = false;
             res.UdpPing = 0;
             long bestPing = 0;
             using (var client = RelayDelayClient(httpPort))
             {
                 await MeasureRelayDelaySampleAsync(client, ct).ConfigureAwait(false);
-                for (int i = 0; i < ProbeAttempts; i++)
+                for (int i = 0; i < attempts; i++)
                 {
                     ct.ThrowIfCancellationRequested();
                     var (ok, rtt) = await MeasureRelayDelaySampleAsync(client, ct).ConfigureAwait(false);
@@ -1693,7 +1702,7 @@ namespace CrimsonX.Services
             public string Error { get; set; } = "";
         }
 
-        private static async Task<UdpBatchStart> StartUdpBatchSessionAsync(IReadOnlyList<string> outboundsJson, AppConfig cfg, CancellationToken ct, string? sendThroughIp, bool stun)
+        private static async Task<UdpBatchStart> StartUdpBatchSessionAsync(IReadOnlyList<string> outboundsJson, AppConfig cfg, CancellationToken ct, string? sendThroughIp, bool stun, bool useConfiguredAdapter = true)
         {
             var session = new UdpBatchSession();
             var slots = new List<(int HttpPort, int UdpPort)>();
@@ -1705,13 +1714,16 @@ namespace CrimsonX.Services
                 session.UdpPorts.Add(udpPort);
                 slots.Add((httpPort, udpPort));
             }
-            string adapterIp = !string.IsNullOrWhiteSpace(sendThroughIp) ? sendThroughIp! : XrayConfigWriter.ProbeSendThrough(cfg);
+            string adapterIp = !string.IsNullOrWhiteSpace(sendThroughIp) ? sendThroughIp! : useConfiguredAdapter ? XrayConfigWriter.ProbeSendThrough(cfg) : "";
             if (!string.IsNullOrWhiteSpace(adapterIp) && !IsAvailableAdapterAddress(adapterIp))
             {
                 LogBindNotice($"[UdpScanner] Adapter {adapterIp} is not up right now - testing without binding");
                 adapterIp = "";
             }
-            string config = BuildUdpBatchConfig(outboundsJson, slots, stun, adapterIp);
+            var maskedOutbounds = new List<string>(outboundsJson.Count);
+            for (int i = 0; i < outboundsJson.Count; i++)
+                maskedOutbounds.Add(DpiBypass.ApplyToXrayDocumentText(outboundsJson[i], cfg));
+            string config = BuildUdpBatchConfig(maskedOutbounds, slots, stun, adapterIp);
             if (config.Length == 0)
                 return new UdpBatchStart { Error = "the batch cannot be expressed as one xray config" };
             session.CfgPath = Path.Combine(cfg.XrayDir, $"test_{Guid.NewGuid().ToString("N")}.json");
@@ -1799,13 +1811,13 @@ namespace CrimsonX.Services
             return XrayLinkParser.TryParseCustomConfig(link, out _);
         }
 
-        public static Task<ConfigTestResult[]> TestUdpBatchAsync(IReadOnlyList<string> links, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false)
-            => TestRelayBatchAsync(links, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: false);
+        public static Task<ConfigTestResult[]> TestUdpBatchAsync(IReadOnlyList<string> links, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false, Action<int, ConfigTestResult>? onResult = null, int probeAttempts = ProbeAttempts, bool useConfiguredAdapter = true)
+            => TestRelayBatchAsync(links, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: false, onResult: onResult, probeAttempts: probeAttempts, useConfiguredAdapter: useConfiguredAdapter);
 
-        public static Task<ConfigTestResult[]> TestTcpBatchAsync(IReadOnlyList<string> links, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false)
-            => TestRelayBatchAsync(links, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: true);
+        public static Task<ConfigTestResult[]> TestTcpBatchAsync(IReadOnlyList<string> links, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool measureHttpPing = true, bool stun = false, bool warmUpFirst = false, Action<int, ConfigTestResult>? onResult = null, int probeAttempts = ProbeAttempts, bool useConfiguredAdapter = true)
+            => TestRelayBatchAsync(links, cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp: true, onResult: onResult, probeAttempts: probeAttempts, useConfiguredAdapter: useConfiguredAdapter);
 
-        private static async Task<ConfigTestResult[]> TestRelayBatchAsync(IReadOnlyList<string> links, AppConfig cfg, CancellationToken ct, string? sendThroughIp, bool measureHttpPing, bool stun, bool warmUpFirst, bool tcp)
+        private static async Task<ConfigTestResult[]> TestRelayBatchAsync(IReadOnlyList<string> links, AppConfig cfg, CancellationToken ct, string? sendThroughIp, bool measureHttpPing, bool stun, bool warmUpFirst, bool tcp, Action<int, ConfigTestResult>? onResult = null, int probeAttempts = ProbeAttempts, bool useConfiguredAdapter = true)
         {
             var results = new ConfigTestResult[links.Count];
             var outbounds = new List<string>();
@@ -1828,7 +1840,23 @@ namespace CrimsonX.Services
             }
 
             Task RunSingleAsync(int index)
-                => Task.Run(async () => results[index] = await TestRelayOnlyAsync(links[index], cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp).ConfigureAwait(false), ct);
+                => Task.Run(async () =>
+                {
+                    try
+                    {
+                        results[index] = await TestRelayOnlyAsync(links[index], cfg, ct, sendThroughIp, measureHttpPing, stun, warmUpFirst, tcp, probeAttempts, useConfiguredAdapter).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        results[index].Success = false;
+                        results[index].UdpOk = false;
+                    }
+                    NotifyBatchResult(onResult, index, results[index]);
+                }, ct);
 
             var running = new List<Task>();
             foreach (int index in stragglers) running.Add(RunSingleAsync(index));
@@ -1839,7 +1867,7 @@ namespace CrimsonX.Services
                 return results;
             }
 
-            UdpBatchStart start = await Task.Run(() => StartUdpBatchSessionAsync(outbounds, cfg, ct, sendThroughIp, stun), ct).ConfigureAwait(false);
+            UdpBatchStart start = await Task.Run(() => StartUdpBatchSessionAsync(outbounds, cfg, ct, sendThroughIp, stun, useConfiguredAdapter), ct).ConfigureAwait(false);
             UdpBatchSession session = start.Session;
             if (session == null)
             {
@@ -1853,18 +1881,20 @@ namespace CrimsonX.Services
             {
                 for (int slot = 0; slot < indexes.Count; slot++)
                 {
-                    var result = results[indexes[slot]];
+                    int resultIndex = indexes[slot];
+                    var result = results[resultIndex];
                     int httpPort = session.HttpPorts[slot];
                     int udpPort  = session.UdpPorts[slot];
                     running.Add(Task.Run(async () =>
                     {
                         try
                         {
-                            if (tcp) await ProbeOverTcpAsync(result, httpPort, ct).ConfigureAwait(false);
-                            else await ProbeOverUdpAsync(result, httpPort, udpPort, warmUpFirst, measureHttpPing, stun, ct).ConfigureAwait(false);
+                            if (tcp) await ProbeOverTcpAsync(result, httpPort, ct, probeAttempts).ConfigureAwait(false);
+                            else await ProbeOverUdpAsync(result, httpPort, udpPort, warmUpFirst, measureHttpPing, stun, ct, probeAttempts).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException) { result.Success = false; result.UdpOk = false; }
                         catch { result.Success = false; result.UdpOk = false; }
+                        NotifyBatchResult(onResult, resultIndex, result);
                     }, ct));
                 }
                 await AwaitAllAsync(running, ct).ConfigureAwait(false);
@@ -1874,6 +1904,12 @@ namespace CrimsonX.Services
             {
                 session.Dispose();
             }
+        }
+
+        private static void NotifyBatchResult(Action<int, ConfigTestResult>? onResult, int index, ConfigTestResult result)
+        {
+            if (onResult == null || result == null) return;
+            try { onResult(index, result); } catch { }
         }
 
         private static async Task AwaitAllAsync(List<Task> running, CancellationToken ct)

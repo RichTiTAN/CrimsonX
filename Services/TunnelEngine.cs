@@ -79,6 +79,7 @@ namespace CrimsonX.Services
             public string Signature = "";
             public readonly Dictionary<string, TunnelTarget> Active = new Dictionary<string, TunnelTarget>(StringComparer.Ordinal);
             public List<TunnelObfuscator> Relays = new List<TunnelObfuscator>();
+            public List<TunnelTcpRelay> TcpRelays = new List<TunnelTcpRelay>();
             public List<TunnelTarget> Planned = new List<TunnelTarget>();
         }
 
@@ -353,8 +354,11 @@ namespace CrimsonX.Services
             string awgError = "";
             string ipsecError = "";
             if (stock.Count > 0) started |= EnsureEngineStarted(cfg, sbDir, group, false, stock, out stockError);
+            else StopStock(group);
             if (awg.Count > 0) started |= EnsureEngineStarted(cfg, sbDir, group, true, awg, out awgError);
+            else StopAwg(group);
             if (ipsec.Count > 0) started |= IpsecTunnelEngine.EnsureStarted(cfg, sbDir, group, ipsec, token, out ipsecError);
+            else IpsecTunnelEngine.Stop(group);
             error = stockError.Length > 0 ? stockError : awgError.Length > 0 ? awgError : ipsecError;
             return started;
         }
@@ -448,6 +452,30 @@ namespace CrimsonX.Services
             }
         }
 
+        internal static void StopStock(string group) => StopEngine(group, false);
+
+        internal static void StopAwg(string group) => StopEngine(group, true);
+
+        private static void StopEngine(string group, bool awg)
+        {
+            BeginRebuild();
+            try
+            {
+                lock (Sync)
+                {
+                    var state = State(group, awg);
+                    if (!IsRunningLocked(state)) return;
+                    StopLocked(state);
+                    ClearPlanned(state);
+                    SimpleLogger.Log($"[Tunnel] ({group}) stopped the unused {(awg ? "amnezia" : "stock")} engine.");
+                }
+            }
+            finally
+            {
+                EndRebuild();
+            }
+        }
+
         public static JObject BuildXraySocksOutbound(int port)
         {
             return new JObject
@@ -483,12 +511,16 @@ namespace CrimsonX.Services
         }
 
         public static bool StartTransient(AppConfig cfg, TunnelParseResult tunnel, string adapterName, string adapterIp, out int port, out IDisposable lease)
-            => StartTransient(cfg?.SbDir ?? "", tunnel, adapterName, adapterIp, out port, out lease, out _);
+            => StartTransientCore(cfg, cfg?.SbDir ?? "", tunnel, adapterName, adapterIp, out port, out lease, out _);
 
         public static bool StartTransient(string sbDir, TunnelParseResult tunnel, string adapterName, string adapterIp, out int port, out IDisposable lease)
-            => StartTransient(sbDir, tunnel, adapterName, adapterIp, out port, out lease, out _);
+            => StartTransientCore(null, sbDir, tunnel, adapterName, adapterIp, out port, out lease, out _);
 
         public static bool StartTransient(string sbDir, TunnelParseResult tunnel, string adapterName, string adapterIp,
+            out int port, out IDisposable lease, out string error)
+            => StartTransientCore(null, sbDir, tunnel, adapterName, adapterIp, out port, out lease, out error);
+
+        private static bool StartTransientCore(AppConfig cfg, string sbDir, TunnelParseResult tunnel, string adapterName, string adapterIp,
             out int port, out IDisposable lease, out string error)
         {
             port = 0;
@@ -523,10 +555,11 @@ namespace CrimsonX.Services
             }
             string dir = Path.Combine(sbDir, "tunnel_probe_" + Guid.NewGuid().ToString("N"));
             var probeState = new GroupState { Name = "transient", Awg = tunnel.RequiresAwg, Dir = dir };
-            var outcome = StartEngine(null, sbDir, probeState, new List<TunnelTarget> { target }, out var relays);
+            var outcome = StartEngine(cfg, sbDir, probeState, new List<TunnelTarget> { target }, out var relays, out var tcpRelays);
             if (outcome.Process == null)
             {
                 DisposeRelays(relays);
+                DisposeTcpRelays(tcpRelays);
                 error = outcome.Error.Length > 0 ? outcome.Error : "the tunnel engine could not be started";
                 SimpleLogger.Log($"[Tunnel] Test engine failed: {error}");
                 return false;
@@ -534,6 +567,7 @@ namespace CrimsonX.Services
             if (!Settled(new List<TunnelTarget> { target }, outcome.Process))
             {
                 DisposeRelays(relays);
+                DisposeTcpRelays(tcpRelays);
                 error = "the tunnel instance exited right after start (see the sing-box log lines above)";
                 SimpleLogger.Log("[Tunnel] Test engine exited right after startup.");
                 KillProcess(outcome.Process);
@@ -542,7 +576,7 @@ namespace CrimsonX.Services
             }
             SimpleLogger.Log($"[Tunnel] Test engine for '{tunnel.Label}' listening on 127.0.0.1:{target.Port} (pid={outcome.Process.Id}).");
             port = target.Port;
-            lease = new TransientTunnelLease(outcome.Process, dir);
+            lease = new TransientTunnelLease(outcome.Process, dir, relays, tcpRelays);
             return true;
         }
 
@@ -577,17 +611,23 @@ namespace CrimsonX.Services
         {
             private readonly Process _process;
             private readonly string _dir;
+            private readonly List<TunnelObfuscator> _relays;
+            private readonly List<TunnelTcpRelay> _tcpRelays;
 
-            public TransientTunnelLease(Process process, string dir)
+            public TransientTunnelLease(Process process, string dir, List<TunnelObfuscator> relays = null, List<TunnelTcpRelay> tcpRelays = null)
             {
                 _process = process;
                 _dir = dir;
+                _relays = relays ?? new List<TunnelObfuscator>();
+                _tcpRelays = tcpRelays ?? new List<TunnelTcpRelay>();
             }
 
             public void Dispose()
             {
                 try { if (!_process.HasExited) _process.Kill(); } catch { }
                 try { _process.Dispose(); } catch { }
+                DisposeRelays(_relays);
+                DisposeTcpRelays(_tcpRelays);
                 try { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); } catch { }
             }
         }
@@ -621,7 +661,7 @@ namespace CrimsonX.Services
                     error = "No free loopback port is available for the tunnel.";
                     continue;
                 }
-                var outcome = StartEngine(cfg, sbDir, state, targets, out var relays);
+                var outcome = StartEngine(cfg, sbDir, state, targets, out var relays, out var tcpRelays);
                 if (outcome.Process != null)
                 {
                     if (Settled(targets, outcome.Process))
@@ -630,17 +670,20 @@ namespace CrimsonX.Services
                         state.Active.Clear();
                         foreach (var target in targets) state.Active[IdOf(target)] = target;
                         AttachRelays(state, relays);
+                        AttachTcpRelays(state, tcpRelays);
                         return true;
                     }
                     error = "The tunnel engine exited right after startup (see the [sing-box.exe] log lines).";
                     KillProcess(outcome.Process);
                     DisposeRelays(relays);
+                    DisposeTcpRelays(tcpRelays);
                     SimpleLogger.Log("[Tunnel] Engine exited right after startup; retrying once.");
                     if (attempt >= 2) return false;
                     foreach (var target in targets) target.Port = 0;
                     continue;
                 }
                 DisposeRelays(relays);
+                DisposeTcpRelays(tcpRelays);
                 error = outcome.Error;
                 if (!outcome.Retryable)
                 {
@@ -702,25 +745,28 @@ namespace CrimsonX.Services
             if (probe.Port <= 0) return false;
             string dir = Path.Combine(sbDir, "tunnel_probe_" + Guid.NewGuid().ToString("N"));
             var probeState = new GroupState { Name = "probe", Awg = target.Parsed?.RequiresAwg == true, Dir = dir };
-            var outcome = StartEngine(cfg, sbDir, probeState, new List<TunnelTarget> { probe }, out var relays);
+            var outcome = StartEngine(cfg, sbDir, probeState, new List<TunnelTarget> { probe }, out var relays, out var tcpRelays);
             bool ok = outcome.Process != null;
             if (!ok) SimpleLogger.Log($"[Tunnel] '{target.Parsed?.Label}' was rejected: {outcome.Error}");
             KillProcess(outcome.Process);
             DisposeRelays(relays);
+            DisposeTcpRelays(tcpRelays);
             TryDeleteDirectory(dir);
             return ok;
         }
 
-        private static EngineStart StartEngine(AppConfig? cfg, string sbDir, GroupState state, List<TunnelTarget> targets, out List<TunnelObfuscator> relays)
+        private static EngineStart StartEngine(AppConfig? cfg, string sbDir, GroupState state, List<TunnelTarget> targets,
+            out List<TunnelObfuscator> relays, out List<TunnelTcpRelay> tcpRelays)
         {
             relays = new List<TunnelObfuscator>();
+            tcpRelays = new List<TunnelTcpRelay>();
             var outcome = new EngineStart();
             string dir = state.Dir;
             try
             {
                 Directory.CreateDirectory(dir);
                 string configPath = Path.Combine(dir, "config.json");
-                File.WriteAllText(configPath, BuildConfig(cfg, targets, relays).ToString(Formatting.Indented));
+                File.WriteAllText(configPath, BuildConfig(cfg, targets, relays, null, tcpRelays).ToString(Formatting.Indented));
                 string exe = EngineExe(cfg, state.Awg, sbDir);
                 if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
                 {
@@ -775,8 +821,10 @@ namespace CrimsonX.Services
 
         // ── Config generation ───────────────────────────────────────────────────────────────
 
-        internal static JObject BuildConfig(AppConfig? cfg, List<TunnelTarget> targets, List<TunnelObfuscator> relays, WarpPlan? warp = null)
+        internal static JObject BuildConfig(AppConfig? cfg, List<TunnelTarget> targets, List<TunnelObfuscator> relays,
+            WarpPlan? warp = null, List<TunnelTcpRelay> tcpRelays = null)
         {
+            tcpRelays ??= new List<TunnelTcpRelay>();
             warp ??= WarpService.CurrentPlan;
             var inbounds = new JArray();
             var endpoints = new JArray();
@@ -806,6 +854,9 @@ namespace CrimsonX.Services
                 TunnelObfuscator.Apply(cfg, target, endpoint, relays, out string obfuscationError);
                 if (obfuscationError.Length > 0)
                     SimpleLogger.Log($"[Obfuscation] '{target.Parsed?.Label}' keeps a direct dial: {obfuscationError}");
+                TunnelTcpRelay.Apply(cfg, target, endpoint, tcpRelays, out string desyncError);
+                if (desyncError.Length > 0)
+                    SimpleLogger.Log($"[DPI] '{target.Parsed?.Label}' keeps a direct dial: {desyncError}");
                 var warpEndpoint = WarpForTunnel(target, warp);
                 if (warpEndpoint != null)
                 {
@@ -925,6 +976,7 @@ namespace CrimsonX.Services
             state.Signature = "";
             state.Active.Clear();
             DisposeRelays(state.Relays);
+            DisposeTcpRelays(state.TcpRelays);
             KillProcess(process);
             if (dir.Length > 0)
             {
@@ -947,6 +999,22 @@ namespace CrimsonX.Services
         {
             DisposeRelays(state.Relays);
             state.Relays = relays ?? new List<TunnelObfuscator>();
+        }
+
+        private static void DisposeTcpRelays(List<TunnelTcpRelay> relays)
+        {
+            if (relays == null) return;
+            foreach (var relay in relays)
+            {
+                try { relay.Dispose(); } catch { }
+            }
+            relays.Clear();
+        }
+
+        private static void AttachTcpRelays(GroupState state, List<TunnelTcpRelay> relays)
+        {
+            DisposeTcpRelays(state.TcpRelays);
+            state.TcpRelays = relays ?? new List<TunnelTcpRelay>();
         }
 
         private static bool SameTargets(GroupState state, List<TunnelTarget> desired)

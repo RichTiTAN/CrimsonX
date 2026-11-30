@@ -9,54 +9,55 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:dialogs="clr-namespace:CrimsonX.Dialogs"
+        xmlns:controls="clr-namespace:CrimsonX.Controls"
         x:Class="CrimsonX.Dialogs.RawConfigDialog"
         x:DataType="dialogs:RawConfigDialog"
-        Width="420" Height="560" MinWidth="360" MinHeight="320"
+        Width="460" Height="630" MinWidth="400" MinHeight="360"
         CanResize="True" CanMinimize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="#1E1E1E" Foreground="White"
-        FontFamily="Segoe UI, Tahoma, sans-serif"
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        Icon="avares://CrimsonX/Assets/CrimsonX.ico"
+        Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif"
         KeyDown="Dialog_KeyDown">
 
-    <Grid RowDefinitions="Auto,*,Auto" Margin="22">
+    <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
+        <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+        <Grid RowDefinitions="30,*">
 
-        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
-            <TextBlock x:Name="lblRawHint" FontSize="11" Foreground="#8B949E" TextWrapping="Wrap" LineHeight="17"/>
-        </StackPanel>
+            <controls:DialogTitleBar x:Name="titleBar" Grid.Row="0"/>
 
-        <Border Grid.Row="1" Background="#14161A" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="4">
-            <TextBox x:Name="txtRawConfig" AcceptsReturn="True" TextWrapping="Wrap"
-                     FontFamily="Consolas" FontSize="11" Background="Transparent" BorderThickness="0"
-                     Foreground="#E2E8F0" Padding="6,4" VerticalContentAlignment="Top"
-                     KeyDown="Text_KeyDown"/>
-        </Border>
+            <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="11">
 
-        <Grid Grid.Row="2" RowDefinitions="Auto,Auto" Margin="0,10,0,0">
-            <TextBlock x:Name="lblRawError" Grid.Row="0" FontSize="11" Foreground="#F87171"
-                       TextWrapping="Wrap" IsVisible="False"/>
+                <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
+                    <TextBlock x:Name="lblRawHint" FontSize="11" Foreground="#8B949E" TextWrapping="Wrap" LineHeight="17"/>
+                </StackPanel>
 
-            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-                <Button x:Name="btnRawSave" Click="Save_Click"
-                        Background="#3A3F44" Foreground="#E2E8F0" FontWeight="Bold" Padding="20,6"
-                        FontSize="11" Cursor="Hand" CornerRadius="4" Content="SAVE">
-                    <Button.Styles>
-                        <Style Selector="Button:pointerover /template/ ContentPresenter">
-                            <Setter Property="Background" Value="#2AFFFFFF"/>
-                            <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
-                        </Style>
-                    </Button.Styles>
-                </Button>
-                <Button x:Name="btnRawCancel" Click="Cancel_Click"
-                        Background="#2D3748" Foreground="#A0AEC0" Padding="20,6"
-                        FontSize="11" Cursor="Hand" CornerRadius="4" Content="CANCEL">
-                    <Button.Styles>
-                        <Style Selector="Button:pointerover /template/ ContentPresenter">
-                            <Setter Property="Background" Value="#2AFFFFFF"/>
-                            <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
-                        </Style>
-                    </Button.Styles>
-                </Button>
-            </StackPanel>
+                <Border Grid.Row="1" Background="#14161A" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="4">
+                    <TextBox x:Name="txtRawConfig" AcceptsReturn="True" TextWrapping="Wrap"
+                             FontFamily="Consolas" FontSize="11" Background="Transparent" BorderThickness="0"
+                             Foreground="#E2E8F0" Padding="6,4" VerticalContentAlignment="Top"
+                             KeyDown="Text_KeyDown"/>
+                </Border>
+
+                <Grid Grid.Row="2" RowDefinitions="Auto,Auto">
+                    <TextBlock x:Name="lblRawError" Grid.Row="0" FontSize="11" Foreground="#F87171"
+                               TextWrapping="Wrap" IsVisible="False"/>
+
+                    <Border Grid.Row="1" Classes="dlgActionBox" HorizontalAlignment="Right" Margin="0,8,0,0">
+                        <Grid ColumnDefinitions="Auto,1,Auto">
+                            <Button x:Name="btnRawSave" Grid.Column="0" Classes="dlgAction primary"
+                                    Click="Save_Click" CornerRadius="4,0,0,4" Content="SAVE" MinWidth="92"/>
+                            <Border Grid.Column="1" Background="#2D3748"/>
+                            <Button x:Name="btnRawCancel" Grid.Column="2" Classes="dlgAction"
+                                    Click="Cancel_Click" CornerRadius="0,4,4,0" Content="CANCEL" MinWidth="92"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+            </Grid>
+
+            <controls:DialogResizeGrip Grid.Row="0" Grid.RowSpan="2"
+                                       HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,1,1"/>
         </Grid>
-
-    </Grid>
+        </Border>
+    </Border>
 </Window>

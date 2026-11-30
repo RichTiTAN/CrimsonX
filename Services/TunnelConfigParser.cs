@@ -192,8 +192,11 @@ namespace CrimsonX.Services
         public static JObject WithTag(JObject endpoint, string tag, string adapterName, string adapterIp)
         {
             endpoint["tag"] = tag;
-            if (!string.IsNullOrWhiteSpace(adapterName) && !string.Equals(adapterName, "Default", StringComparison.OrdinalIgnoreCase))
-                AdapterBindings.ApplySingboxBinding(endpoint, AdapterBindings.Resolve(adapterName, adapterIp));
+            string name = (adapterName ?? "").Trim();
+            string ip = (adapterIp ?? "").Trim();
+            if (string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase)) name = "";
+            if (name.Length > 0 || ip.Length > 0)
+                AdapterBindings.ApplySingboxBinding(endpoint, AdapterBindings.Resolve(name, ip));
             return endpoint;
         }
 

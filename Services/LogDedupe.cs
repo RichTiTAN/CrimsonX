@@ -16,6 +16,13 @@ namespace CrimsonX.Services
 
         public const int MaxKeys = 256;
 
+        public sealed class WindowCounter
+        {
+            public int Count;
+            public DateTime First;
+            public DateTime Last;
+        }
+
         public static bool ShouldLog(string key, IDictionary<string, int> counters, out bool summary, out int repeats)
         {
             summary = false;
@@ -33,6 +40,30 @@ namespace CrimsonX.Services
             repeats = seen;
             if (seen % SummaryEvery != 0) return false;
             summary = true;
+            return true;
+        }
+
+        public static bool ShouldLogWindowed(
+            string key, IDictionary<string, WindowCounter> counters, DateTime now,
+            TimeSpan window, int summaryEvery, out bool summary, out int repeats, out int windowSeconds)
+        {
+            summary = false;
+            repeats = 0;
+            windowSeconds = 0;
+            if (counters == null) return true;
+            key = key ?? "";
+            if (!counters.TryGetValue(key, out var counter) || now - counter.Last > window)
+            {
+                if (counters.Count >= MaxKeys && !counters.ContainsKey(key)) counters.Clear();
+                counters[key] = new WindowCounter { Count = 1, First = now, Last = now };
+                return true;
+            }
+            counter.Count++;
+            counter.Last = now;
+            repeats = counter.Count;
+            if (summaryEvery <= 0 || counter.Count % summaryEvery != 0) return false;
+            summary = true;
+            windowSeconds = Math.Max(1, (int)Math.Round((now - counter.First).TotalSeconds));
             return true;
         }
     }

@@ -1,0 +1,54 @@
+<!--
+  CrimsonX - source available software.
+  Copyright (C) 2026 RichTiTAN. All rights reserved.
+  Licensed under the PolyForm Strict License 1.0.0.
+  https://polyformproject.org/licenses/strict/1.0.0
+  Licensing: CrimsonVPN.Support@proton.me
+-->
+
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CrimsonX.Controls.DialogTitleBar">
+
+    <UserControl.Styles>
+        <Style Selector="Button.windowControl">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#718096"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.windowControl:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#E81123"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.windowControl:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#F1707A"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid Height="30" ColumnDefinitions="Auto,*,Auto" Background="#110A0C0F"
+          FlowDirection="LeftToRight" PointerPressed="Bar_PointerPressed">
+
+        <Image Grid.Column="0" Width="16" Height="16" Margin="12,0,8,0"
+               VerticalAlignment="Center" IsHitTestVisible="False"
+               Source="avares://CrimsonX/Assets/CrimsonX.ico"
+               RenderOptions.BitmapInterpolationMode="HighQuality"/>
+
+        <TextBlock x:Name="lblTitle" Grid.Column="0" Grid.ColumnSpan="3" Margin="46,0"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   FontSize="11" FontWeight="SemiBold" Foreground="#8B949E" LetterSpacing="1"
+                   TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+
+        <Button x:Name="btnClose" Grid.Column="2" Classes="windowControl"
+                Content="&#x2715;" FontSize="12" Click="Close_Click"/>
+    </Grid>
+</UserControl>

@@ -17,6 +17,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using CrimsonX.Helpers;
 using CrimsonX.Localization;
 using CrimsonX.Services;
 
@@ -27,6 +28,8 @@ namespace CrimsonX.Dialogs
         private readonly ConfigBuilderScope _scope;
         private readonly Dictionary<string, Control> _controls = new Dictionary<string, Control>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, ConfigField> _fields = new Dictionary<string, ConfigField>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Control> _sectionPanels = new Dictionary<string, Control>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _sectionButtons = new Dictionary<string, Button>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _prefill;
         private ConfigProtocol? _protocol;
 
@@ -41,6 +44,9 @@ namespace CrimsonX.Dialogs
             _prefill = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             bool editing = !string.IsNullOrWhiteSpace(existing);
             Title = editing ? AppStrings.BuilderEditTitle : AppStrings.BuilderNewTitle;
+            titleBar.Title = Title;
+            AppStrings.ApplyBtn(btnBuilderSave, AppStrings.Save);
+            AppStrings.ApplyBtn(btnBuilderCancel, AppStrings.Cancel);
             lblBuilderProtocol.Text = AppStrings.BuilderProtocolLabel;
             string startingId = "";
             if (editing && ConfigBuilder.TryRead(existing, scope, out string protocolId, out var values, out _))
@@ -96,40 +102,60 @@ namespace CrimsonX.Dialogs
 
         private void RenderFields()
         {
+            panBuilderSections.Children.Clear();
             panBuilderFields.Children.Clear();
             _controls.Clear();
             _fields.Clear();
+            _sectionPanels.Clear();
+            _sectionButtons.Clear();
             ShowError("");
             if (_protocol == null) return;
-            string group = "";
-            foreach (var row in ConfigBuilderLayout.Rows(_protocol.Fields))
+
+            var groups = new List<string>();
+            foreach (var field in _protocol.Fields)
             {
-                string rowGroup = row[0].Group;
-                if (!string.Equals(rowGroup, group, StringComparison.Ordinal))
-                {
-                    group = rowGroup;
-                    AddSectionHeader(group);
-                }
-                panBuilderFields.Children.Add(BuildRow(row));
+                if (!groups.Contains(field.Group, StringComparer.Ordinal)) groups.Add(field.Group);
             }
-            RefreshEnablement();
+
+            foreach (string group in groups)
+            {
+                var panel = new StackPanel { Spacing = 0, IsVisible = false };
+                var fields = _protocol.Fields
+                    .Where(f => string.Equals(f.Group, group, StringComparison.Ordinal))
+                    .ToList();
+                foreach (var row in ConfigBuilderLayout.Rows(fields))
+                    panel.Children.Add(BuildRow(row));
+                panBuilderFields.Children.Add(panel);
+                _sectionPanels[group] = panel;
+
+                var tab = new Button { Content = SectionLabel(group) };
+                tab.Classes.Add("dlgTab");
+                tab.Click += (_, _) => SelectSection(group);
+                panBuilderSections.Children.Add(tab);
+                _sectionButtons[group] = tab;
+            }
+
+            if (groups.Count > 0)
+            {
+                SelectSection(groups[0]);
+                RefreshEnablement();
+            }
         }
 
-        private void AddSectionHeader(string title)
+        private static string SectionLabel(string group)
         {
-            var header = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 8) };
-            header.Children.Add(new Border { Height = 1, Background = Brush.Parse("#1FFFFFFF") });
-            header.Children.Add(new TextBlock
-            {
-                Text = title,
-                FontSize = 9,
-                FontWeight = FontWeight.Bold,
-                Foreground = Brush.Parse("#8B949E"),
-                LetterSpacing = 1.6,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                TextAlignment = TextAlignment.Center
-            });
-            panBuilderFields.Children.Add(header);
+            if (string.Equals(group, "AUTHENTICATION", StringComparison.OrdinalIgnoreCase)) return "AUTH";
+            if (string.Equals(group, "AMNEZIAWG", StringComparison.OrdinalIgnoreCase)) return "AWG";
+            return group;
+        }
+
+        private void SelectSection(string group)
+        {
+            foreach (var pair in _sectionPanels)
+                pair.Value.IsVisible = string.Equals(pair.Key, group, StringComparison.Ordinal);
+            foreach (var pair in _sectionButtons)
+                pair.Value.Classes.Set("active", string.Equals(pair.Key, group, StringComparison.Ordinal));
+            svBuilderFields.Offset = new Vector(0, 0);
         }
 
         private Control BuildRow(ConfigField[] row)
@@ -313,16 +339,16 @@ namespace CrimsonX.Dialogs
                 ShowError(validation.Length > 0 ? validation : "this config could not be read");
                 return;
             }
-            Close(raw);
+            DialogMotion.Close(this, raw);
         }
 
-        private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
+        private void Cancel_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, null);
 
         private void Dialog_KeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
             {
-                Close(null);
+                DialogMotion.Close(this, null);
                 e.Handled = true;
                 return;
             }

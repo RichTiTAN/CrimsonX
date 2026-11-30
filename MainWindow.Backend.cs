@@ -512,6 +512,7 @@ public partial class MainWindow
         {
             CrimsonX.Services.BackgroundTask.Run("dns restore", () => CrimsonX.Services.SystemDnsService.RestoreAsync());
         }
+        CrimsonX.Services.ConfigTester.ResetBackgroundFlowStats();
         CrimsonX.Services.SimpleLogger.Log($"[Disconnect] Mode={_pollMode}, isClosing={isClosing}");
         _state.IsConnected      = false;
         _state.IsReconnecting   = false;
@@ -1071,6 +1072,30 @@ public partial class MainWindow
         });
     }
 
+    private static bool ControllerIsListening(string controller, int timeoutMs)
+    {
+        if (string.IsNullOrWhiteSpace(controller)) return false;
+        int colon = controller.LastIndexOf(':');
+        if (colon < 0 || !int.TryParse(controller[(colon + 1)..], out int port) || port <= 0) return false;
+        int deadline = Environment.TickCount + timeoutMs;
+        while (Environment.TickCount < deadline)
+        {
+            try
+            {
+                using var client = new System.Net.Sockets.TcpClient();
+                var connect = client.BeginConnect(System.Net.IPAddress.Loopback, port, null, null);
+                if (connect.AsyncWaitHandle.WaitOne(200))
+                {
+                    client.EndConnect(connect);
+                    return true;
+                }
+            }
+            catch { }
+            System.Threading.Thread.Sleep(100);
+        }
+        return false;
+    }
+
     internal async Task<bool> StartOrRestartSingBoxVerifiedAsync(bool killRunning, int timeoutSeconds, CancellationToken ct = default)
     {
         try { await _singBoxRestartLock.WaitAsync(ct); }
@@ -1092,8 +1117,11 @@ public partial class MainWindow
                 return (ok, error);
             }, ct);
             string ruleTunnelError = ruleTunnels.error;
-            if (ruleTunnelError.Length > 0)
+            if (!ruleTunnels.ok)
+            {
                 CrimsonX.Services.SimpleLogger.Log($"[SingBox] Rule tunnels: {ruleTunnelError}");
+                Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Services.TunnelFailureText.Friendly(ruleTunnelError), ToastKind.Error));
+            }
             else
             {
                 string rulesLayout = $"[Tunnel] engines: rules({CrimsonX.Services.TunnelEngine.Describe(CrimsonX.Services.TunnelEngine.GroupRules)})";
@@ -1119,6 +1147,14 @@ public partial class MainWindow
                 if (HasExited(process))
                 {
                     CrimsonX.Services.SimpleLogger.Log($"[SingBox] the instance exited right after start (code {ExitCodeOf(process)}); see the [sing-box.exe] lines above.");
+                    return false;
+                }
+                if (!ControllerIsListening(CrimsonX.Services.SingboxClashApi.Controller, 5000))
+                {
+                    CrimsonX.Services.SimpleLogger.Log("[SingBox] the clash controller never answered; killing the instance.");
+                    try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+                    _sbPid = null;
+                    spawnedPid = null;
                     return false;
                 }
                 CrimsonX.Services.SimpleLogger.Log($"[SingBox] started (pid={_sbPid}).");
@@ -1194,6 +1230,7 @@ public partial class MainWindow
         var missingSince = new Dictionary<CrimsonX.Services.TunnelTarget, DateTime>();
         var started = DateTime.UtcNow;
         var lastToast = started;
+        bool reportedMissing = false;
         while (pending.Count > 0 && !ct.IsCancellationRequested)
         {
             foreach (var target in pending.ToList())
@@ -1206,6 +1243,11 @@ public partial class MainWindow
                     {
                         CrimsonX.Services.SimpleLogger.Log(
                             $"[AppRules] '{target.Parsed?.Label}' has no socks port; the rule tunnel is not running, so the apply stops waiting for it.");
+                        if (!reportedMissing)
+                        {
+                            reportedMissing = true;
+                            Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastRulesApplyFailed, ToastKind.Error));
+                        }
                         pending.Remove(target);
                     }
                     continue;

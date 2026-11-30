@@ -250,7 +250,7 @@ namespace CrimsonX.Services
             return result;
         }
 
-        private static bool IsUsable(string raw, out string error)
+        internal static bool IsUsableConfig(string raw, out string error)
         {
             error = "";
             if (TunnelConfigParser.TryParse(raw, out var tunnel) && tunnel != null && tunnel.Success) return true;
@@ -273,7 +273,7 @@ namespace CrimsonX.Services
                 return false;
             }
             newRaw = newRaw.Trim();
-            if (!IsUsable(newRaw, out reason)) return false;
+            if (!IsUsableConfig(newRaw, out reason)) return false;
             lock (_lock)
             {
                 var entries = LoadCore(cfg);

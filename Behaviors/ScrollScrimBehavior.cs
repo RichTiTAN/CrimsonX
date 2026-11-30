@@ -10,6 +10,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using System;
+using System.Collections.Generic;
 
 namespace CrimsonX.Behaviors
 {
@@ -20,6 +21,7 @@ namespace CrimsonX.Behaviors
         private const double BandMidFraction = 0.5;
 
         private static readonly Color BandMidColour = Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF);
+        private static readonly Dictionary<ScrollViewer, (bool Top, double Inset)> MaskStates = new();
 
         public static readonly AttachedProperty<bool> IsEnabledProperty =
             AvaloniaProperty.RegisterAttached<ScrollViewer, bool>("IsEnabled", typeof(ScrollScrimBehavior), false);
@@ -51,6 +53,7 @@ namespace CrimsonX.Behaviors
             {
                 scroller.ScrollChanged -= OnScrollChanged;
                 scroller.SizeChanged -= OnSizeChanged;
+                MaskStates.Remove(scroller);
                 scroller.OpacityMask = null;
             }
         }
@@ -66,8 +69,16 @@ namespace CrimsonX.Behaviors
         }
 
         private static void Apply(ScrollViewer scroller)
-            => scroller.OpacityMask = BuildMask(topBand: scroller.Offset.Y > 0.5,
-                                               insetFraction: InsetFraction(scroller.Bounds.Height, GetTopInset(scroller)));
+        {
+            bool topBand = scroller.Offset.Y > 0.5;
+            double insetFraction = InsetFraction(scroller.Bounds.Height, GetTopInset(scroller));
+            if (MaskStates.TryGetValue(scroller, out var last)
+                && last.Top == topBand
+                && Math.Abs(last.Inset - insetFraction) < 0.001)
+                return;
+            MaskStates[scroller] = (topBand, insetFraction);
+            scroller.OpacityMask = BuildMask(topBand, insetFraction);
+        }
 
         public static double InsetFraction(double viewportHeight, double insetPixels)
         {

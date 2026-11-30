@@ -17,6 +17,13 @@ sing-box
   Licence text: Licenses\sing-box-LICENSE.txt
   Source: https://github.com/SagerNet/sing-box
 
+GeoIP data (sing-geoip)
+  Component: Data\sing_box\rule_sets\{africa,asia,europe,north-america,oceania,south-america}.srs
+  Licence: GNU General Public License v3.0 or later
+  Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
+  Licence text: Licenses\sing-box-LICENSE.txt
+  Source: https://github.com/SagerNet/sing-geoip
+
 amnezia-box (Amnezia's sing-box fork, AmneziaWG support)
   Component: amnezia-box.exe (Data\awg\amnezia-box.exe)
   Licence: GNU General Public License v3.0 with an additional naming condition

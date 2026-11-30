@@ -1,0 +1,51 @@
+<!--
+  CrimsonX - source available software.
+  Copyright (C) 2026 RichTiTAN. All rights reserved.
+  Licensed under the PolyForm Strict License 1.0.0.
+  https://polyformproject.org/licenses/strict/1.0.0
+  Licensing: CrimsonVPN.Support@proton.me
+-->
+
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:CrimsonX.Controls"
+        x:Class="CrimsonX.Dialogs.SubscriptionPoolWarningDialog"
+        Title="ADD TO THE POOL"
+        Width="560" SizeToContent="Height"
+        CanResize="False" CanMinimize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        Icon="avares://CrimsonX/Assets/CrimsonX.ico"
+        Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif"
+        KeyDown="Dialog_KeyDown">
+
+    <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
+        <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+        <Grid RowDefinitions="30,Auto">
+
+            <controls:DialogTitleBar x:Name="titleBar" Grid.Row="0"/>
+
+            <Grid Grid.Row="1" RowDefinitions="Auto,Auto" Margin="12">
+
+                <TextBlock x:Name="lblPoolWarningBody" Grid.Row="0" TextWrapping="Wrap" FontSize="12.5"
+                           Foreground="#C7D0DB" LineHeight="20"/>
+
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
+                    <CheckBox x:Name="chkPoolWarningDontShow" Grid.Column="0" Content="Don't show this warning again"
+                              FontSize="12" Foreground="#A0AEC0" VerticalAlignment="Center"/>
+
+                    <Border Grid.Column="1" Classes="dlgActionBox" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="Auto,1,Auto">
+                            <Button x:Name="btnPoolWarningEnable" Grid.Column="0" Classes="dlgAction primary"
+                                    Content="ENABLE" Click="Enable_Click" CornerRadius="4,0,0,4"/>
+                            <Border Grid.Column="1" Background="#2D3748"/>
+                            <Button x:Name="btnPoolWarningCancel" Grid.Column="2" Classes="dlgAction"
+                                    Content="CANCEL" Click="Cancel_Click" CornerRadius="0,4,4,0"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+            </Grid>
+        </Grid>
+        </Border>
+    </Border>
+</Window>

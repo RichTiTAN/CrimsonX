@@ -18,19 +18,13 @@ if not exist "Services\AppSecrets.cs" goto :no_secrets
 
 echo [1/5] Restoring packages...
 dotnet restore "CrimsonX.csproj" || goto :failed
-if exist "CrimsonX.Tests\CrimsonX.Tests.csproj" (
-    dotnet restore "CrimsonX.Tests\CrimsonX.Tests.csproj" || goto :failed
-)
+dotnet restore "CrimsonX.Tests\CrimsonX.Tests.csproj" || goto :failed
 
 echo [2/5] Building Release...
 dotnet build "CrimsonX.csproj" -c %CONFIG% --no-restore || goto :failed
 
 echo [3/5] Running tests...
-if exist "CrimsonX.Tests\CrimsonX.Tests.csproj" (
-    dotnet test "CrimsonX.Tests\CrimsonX.Tests.csproj" -c %CONFIG% --no-restore || goto :failed
-) else (
-    echo     skipped: the test suite is not part of this repository
-)
+dotnet test "CrimsonX.Tests\CrimsonX.Tests.csproj" -c %CONFIG% --no-restore || goto :failed
 
 echo [4/5] Publishing single-file Release...
 dotnet publish "CrimsonX.csproj" -c %CONFIG% -p:PublishProfile=%PROFILE% || goto :failed

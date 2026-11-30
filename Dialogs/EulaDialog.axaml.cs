@@ -10,6 +10,7 @@ using System;
 using System.IO;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using CrimsonX.Helpers;
 using CrimsonX.Localization;
 using CrimsonX.Services;
 
@@ -45,11 +46,9 @@ public partial class EulaDialog : Window
         var body = this.FindControl<SelectableTextBlock>("txtEula");
         if (body != null)
             body.FlowDirection = global::Avalonia.Media.FlowDirection.LeftToRight;
-        var accept = this.FindControl<Button>("btnAccept");
-        if (accept != null) accept.IsVisible = acceptance;
-        var decline = this.FindControl<Button>("btnDecline");
-        if (decline != null) decline.IsVisible = acceptance;
-        var close = this.FindControl<Button>("btnClose");
+        var choice = this.FindControl<Control>("panEulaChoice");
+        if (choice != null) choice.IsVisible = acceptance;
+        var close = this.FindControl<Control>("panEulaClose");
         if (close != null) close.IsVisible = !acceptance;
     }
 
@@ -67,9 +66,9 @@ public partial class EulaDialog : Window
         return "The End User License Agreement file (EULA.txt) is missing from this build.";
     }
 
-    private void Accept_Click(object? sender, RoutedEventArgs e) => Close("Accept");
+    private void Accept_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, "Accept");
 
-    private void Decline_Click(object? sender, RoutedEventArgs e) => Close("Decline");
+    private void Decline_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, "Decline");
 
-    private void Close_Click(object? sender, RoutedEventArgs e) => Close("Close");
+    private void Close_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, "Close");
 }

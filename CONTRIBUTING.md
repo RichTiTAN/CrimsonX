@@ -42,14 +42,11 @@ key plus 16-byte IV, then:
 ```
 dotnet restore CrimsonX.csproj
 dotnet build CrimsonX.csproj -c Release
+dotnet test CrimsonX.Tests\CrimsonX.Tests.csproj -c Release
 ```
 
-The test suite is not part of the public repository, so `dotnet test` only works
-in the private tree.
-
 `build.cmd` runs the same steps and publishes a single-file Release build to
-`publish\Release` (override with `CRIMSONX_PUBLISH_DIR`); it skips the test step
-when the suite is absent.
+`publish\Release` (override with `CRIMSONX_PUBLISH_DIR`).
 
 The proxy engines (Xray, sing-box, amnezia-box, aether, crimsonipsec) are not in
 the repository. The app builds and starts without them, but cannot tunnel.

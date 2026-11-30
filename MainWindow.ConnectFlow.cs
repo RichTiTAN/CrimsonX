@@ -410,6 +410,10 @@ namespace CrimsonX
             }
             int sourceIndex = -1;
             bool sourcesExhausted = false;
+            var poolSubscriptions = AppSubscriptionStore.PoolSubscriptions();
+            int poolSourceIndex = 0;
+            bool currentSourceIsPool = false;
+            string currentSourceLabel = "";
             var seenConfigs = new HashSet<string>(StringComparer.Ordinal);
             var acceptedConfigs = new HashSet<string>(StringComparer.Ordinal);
             var pending = new Queue<string>();
@@ -420,6 +424,15 @@ namespace CrimsonX
             var droppedForCache = new HashSet<string>(StringComparer.Ordinal);
             _untestedConfigs = new ConcurrentQueue<string>();
             _validateConfigs = new ConcurrentQueue<string>();
+
+            bool MoreSources() => poolSourceIndex < poolSubscriptions.Count || sourceIndex < WorkerSourceCount;
+            if (poolSubscriptions.Count > 0)
+            {
+                CrimsonX.Services.SimpleLogger.Log(
+                    "[Subscriptions] ADD TO THE POOL queued: " +
+                    string.Join(", ", poolSubscriptions.Select(s =>
+                        $"'{s.Name}' ({(s.Kind == SubscriptionKind.Local ? "local" : "online")}, {s.Configs.Count})")));
+            }
 
             void DropPoolConfig(ConfigTestResult r)
             {
@@ -470,19 +483,19 @@ namespace CrimsonX
             {
                 if (candidates.Count == 0) return (0, 0, 0);
                 Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.SpeedStart));
-                int completed = 0;
-                var speedTasks = candidates.Select(async r =>
+                var speeds = await ConfigTester.SpeedBatchAsync(
+                    candidates.Select(r => r.OutboundJson).ToList(),
+                    _cfg,
+                    ct,
+                    candidates.Select(r => r.FlowTarget).ToList(),
+                    done => Dispatcher.UIThread.Post(() =>
+                        SetConnectButtonProgress(ConnectProgress.Speed(done, candidates.Count))));
+                for (int i = 0; i < candidates.Count && i < speeds.Length; i++)
                 {
-                    var speed = await ConfigTester.TestSpeedStabilityAsync(r.OutboundJson, _cfg, ct, r.FlowTarget);
-                    ConfigTester.ApplySpeedResult(r, speed);
-                    int done = Interlocked.Increment(ref completed);
-                    int progress = ConnectProgress.Speed(done, candidates.Count);
-                    Dispatcher.UIThread.Post(() => SetConnectButtonProgress(progress));
-                    return r;
-                }).ToList();
-                var speedResults = await Task.WhenAll(speedTasks);
+                    ConfigTester.ApplySpeedResult(candidates[i], speeds[i]);
+                }
                 int m = 0, f = 0, d = 0;
-                foreach (var r in speedResults)
+                foreach (var r in candidates)
                 {
                     if (r.SpeedResponded && r.Speed > 0) { measured.Add(r); m++; }
                     else if (r.SpeedResponded) { fallback.Add(r); f++; }
@@ -512,27 +525,45 @@ namespace CrimsonX
                     var sourceWatch = System.Diagnostics.Stopwatch.StartNew();
                     if (pending.Count == 0)
                     {
-                        if (sourceIndex >= WorkerSourceCount) { sourcesExhausted = true; break; }
+                        if (!MoreSources()) { sourcesExhausted = true; break; }
                         int sourceForFetch = sourceIndex;
-                        string sourceLabel = sourceForFetch == -1 ? "-1 (cache)" : sourceForFetch.ToString();
-                        Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.Discovery));
-                        CrimsonX.Services.SimpleLogger.Log(sourceForFetch == -1
-                            ? "[Connect] Source -1: the locally saved working configs."
-                            : $"[Connect] Source {sourceForFetch}: fetching from the worker sources.");
                         List<string> configs;
-                        if (sourceForFetch == -1)
+                        if (poolSourceIndex < poolSubscriptions.Count)
                         {
-                            configs = CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin"));
-                            configs = configs.Where(c => !CrimsonX.Services.XrayLinkParser.IsGrpcOutbound(c)).ToList();
+                            var poolEntry = poolSubscriptions[poolSourceIndex];
+                            currentSourceIsPool = true;
+                            currentSourceLabel = $"subscription {poolSourceIndex + 1} ({poolEntry.Name}, " +
+                                                 $"{(poolEntry.Kind == SubscriptionKind.Local ? "local" : "online")})";
+                            Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.Discovery));
+                            CrimsonX.Services.SimpleLogger.Log(
+                                $"[Subscriptions] Source '{currentSourceLabel}': " +
+                                (poolEntry.Kind == SubscriptionKind.Local
+                                    ? "using its stored configs directly, then moving to the cache/worker sources if needed."
+                                    : "refreshing it before testing, then moving to the cache/worker sources if needed."));
+                            configs = await FetchSubscriptionPoolConfigsAsync(poolEntry, ct);
                         }
                         else
                         {
-                            try { configs = await FetchConfigsFromWorker(sourceForFetch, ct); }
-                            catch (OperationCanceledException) { throw; }
-                            catch (Exception ex)
+                            currentSourceIsPool = false;
+                            currentSourceLabel = sourceForFetch == -1 ? "-1 (cache)" : sourceForFetch.ToString();
+                            Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.Discovery));
+                            CrimsonX.Services.SimpleLogger.Log(sourceForFetch == -1
+                                ? "[Connect] Source -1: the locally saved working configs."
+                                : $"[Connect] Source {sourceForFetch}: fetching from the worker sources.");
+                            if (sourceForFetch == -1)
                             {
-                                CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {sourceForFetch} could not be fetched: {ex.Message}");
-                                configs = null;
+                                configs = CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin"));
+                                configs = configs.Where(c => !CrimsonX.Services.XrayLinkParser.IsGrpcOutbound(c)).ToList();
+                            }
+                            else
+                            {
+                                try { configs = await FetchConfigsFromWorker(sourceForFetch, ct); }
+                                catch (OperationCanceledException) { throw; }
+                                catch (Exception ex)
+                                {
+                                    CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {sourceForFetch} could not be fetched: {ex.Message}");
+                                    configs = null;
+                                }
                             }
                         }
                         if (configs != null)
@@ -544,24 +575,26 @@ namespace CrimsonX
                         }
                         if (configs == null || configs.Count == 0)
                         {
-                            CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {sourceLabel} done: no candidates.");
-                            sourceIndex++;
-                            if (sourceIndex >= WorkerSourceCount) sourcesExhausted = true;
+                            CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {currentSourceLabel} done: no candidates.");
+                            if (currentSourceIsPool) poolSourceIndex++;
+                            else sourceIndex++;
+                            if (!MoreSources()) sourcesExhausted = true;
                             continue;
                         }
                         var distinct = ShuffledDistinctConfigs(configs, seenConfigs);
                         if (distinct.Count == 0)
                         {
-                            CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {sourceLabel} done: every candidate was already tested.");
-                            sourceIndex++;
-                            if (sourceIndex >= WorkerSourceCount) sourcesExhausted = true;
+                            CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {currentSourceLabel} done: every candidate was already tested.");
+                            if (currentSourceIsPool) poolSourceIndex++;
+                            else sourceIndex++;
+                            if (!MoreSources()) sourcesExhausted = true;
                             continue;
                         }
                         pending = new Queue<string>(distinct);
                     }
 
                     int sourceRun = sourceIndex;
-                    string sourceRunLabel = sourceRun == -1 ? "-1 (cache)" : sourceRun.ToString();
+                    string sourceRunLabel = currentSourceLabel;
                     int tested = 0, ping = 0, flowed = 0, flowPassedHere = 0;
                     int noFlow = 0, udpBlocked = 0, blocked = 0, duplicatesHere = 0;
 
@@ -618,15 +651,20 @@ namespace CrimsonX
                         Dispatcher.UIThread.Post(() => SetConnectButtonProgress(progress));
                     }
 
-                    await ConfigProbeRunner.RunAsync(
+                    await ConnectProbeBatchRunner.RunAsync(
                         pending,
-                        5,
-                        (link, token) =>
+                        ConfigTester.ProbeBatchSize,
+                        (batch, token) =>
                         {
-                            tested++;
-                            return ConfigTester.TestConfigAsync(link, _cfg, token, fetchGeo: true, verifyFlow: true);
+                            tested += batch.Count;
+                            return ConfigTester.ProbeBatchAsync(
+                                batch,
+                                _cfg,
+                                token,
+                                fetchGeo: true,
+                                HandleResult,
+                                () => ConfigSelectionPolicy.NeedsMoreFlow(flowPassed.Count));
                         },
-                        HandleResult,
                         () => ConfigSelectionPolicy.NeedsMoreFlow(flowPassed.Count),
                         ct);
 
@@ -637,25 +675,34 @@ namespace CrimsonX
                         CrimsonX.Services.SimpleLogger.Log(
                             $"[Connect] Filled {overflowFill} flow-verified overflow config(s) into the pool.");
                     }
-                    bool accepted = sourceRun == -1
+                    bool cacheLike = currentSourceIsPool || sourceRun == -1;
+                    bool accepted = cacheLike
                         ? flowPassed.Count >= ConfigSelectionPolicy.PreferredConnectedConfigs
                         : flowPassed.Count >= ConfigSelectionPolicy.MinimumConnectedConfigs;
-                    int nextSource = sourceIndex + 1;
+                    bool moreAfter = pending.Count > 0
+                        || (currentSourceIsPool ? poolSourceIndex + 1 : poolSourceIndex) < poolSubscriptions.Count
+                        || (currentSourceIsPool ? sourceIndex : sourceIndex + 1) < WorkerSourceCount;
                     string sourceStatus = accepted
-                        ? (sourceRun == -1 ? "cache target reached" : "source target reached")
-                        : nextSource >= WorkerSourceCount
+                        ? (currentSourceIsPool ? "subscription target reached" : sourceRun == -1 ? "cache target reached" : "source target reached")
+                        : !moreAfter
                             ? "all sources exhausted"
-                            : sourceRun == -1
-                                ? $"need {ConfigSelectionPolicy.PreferredConnectedConfigs - flowPassed.Count} more flowing - moving to source {nextSource}"
-                                : $"need {ConfigSelectionPolicy.MinimumConnectedConfigs - flowPassed.Count} more flowing - moving to next source";
+                            : cacheLike
+                                ? $"need {ConfigSelectionPolicy.PreferredConnectedConfigs - flowPassed.Count} more flowing - moving to the next source"
+                                : $"need {ConfigSelectionPolicy.MinimumConnectedConfigs - flowPassed.Count} more flowing - moving to the next source";
                     CrimsonX.Services.SimpleLogger.Log(
                         $"[Connect] Source {sourceRunLabel} done in {sourceWatch.Elapsed.TotalSeconds:0.0}s: " +
                         $"tested {tested}, ping {ping}, flow-passed {flowed}, selected {flowPassedHere}, " +
                         $"dropped {noFlow} no-flow, {udpBlocked} UDP-blocked, {blocked} blocked, {duplicatesHere} duplicate-config. {sourceStatus}");
+                    if (currentSourceIsPool)
+                    {
+                        CrimsonX.Services.SimpleLogger.Log(
+                            $"[Subscriptions] Finished testing '{currentSourceLabel}': {tested} tested, {flowed} flowed, {flowPassedHere} selected. {sourceStatus}");
+                    }
                     if (pending.Count == 0)
                     {
-                        sourceIndex++;
-                        if (sourceIndex >= WorkerSourceCount) sourcesExhausted = true;
+                        if (currentSourceIsPool) poolSourceIndex++;
+                        else sourceIndex++;
+                        if (!MoreSources()) sourcesExhausted = true;
                     }
                     if (accepted) break;
                 }
@@ -793,19 +840,83 @@ namespace CrimsonX
 
     // ── Worker Config Fetching ──
 
+        private static bool IsPoolableSubscriptionConfig(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            if (XrayLinkParser.IsGrpcLink(raw)) return false;
+            if (XrayLinkParser.TryParseCustomConfig(raw, out string json) && XrayLinkParser.IsGrpcOutbound(json)) return false;
+            return true;
+        }
+
+        private async Task<List<string>> FetchSubscriptionPoolConfigsAsync(AppSubscriptionEntry entry, CancellationToken ct)
+        {
+            var stored = entry.Configs.Where(IsPoolableSubscriptionConfig).ToList();
+            string name = string.IsNullOrWhiteSpace(entry.Name)
+                ? entry.Kind == SubscriptionKind.Local ? "local subscription" : entry.Url
+                : entry.Name;
+            if (entry.Kind == SubscriptionKind.Local)
+            {
+                SimpleLogger.Log(
+                    $"[Subscriptions] '{name}' is local; using {stored.Count} stored config(s) directly (no link refresh).");
+                return stored;
+            }
+            if (!AppSubscriptionStore.IsHttpUrl(entry.Url))
+            {
+                SimpleLogger.Log($"[Subscriptions] '{name}' has no http(s) link; using {stored.Count} stored config(s).");
+                return stored;
+            }
+
+            using var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            refreshCts.CancelAfter(TimeSpan.FromSeconds(15));
+            SimpleLogger.Log($"[Subscriptions] Refreshing online subscription '{name}' before testing it.");
+            try
+            {
+                var result = await SubscriptionFeed.FetchAsync(entry.Url, refreshCts.Token).ConfigureAwait(false);
+                if (!result.Ok)
+                {
+                    SimpleLogger.Log($"[Subscriptions] '{name}' refresh failed: {result.Error}. Using {stored.Count} stored config(s).");
+                    return stored;
+                }
+                string refreshedName = string.IsNullOrWhiteSpace(entry.Name) ? result.Name : entry.Name;
+                if (string.IsNullOrWhiteSpace(refreshedName)) refreshedName = entry.Url;
+                var outcome = AppSubscriptionStore.Update(entry.Id, refreshedName, entry.Url, result.Configs, out bool changed);
+                bool updated = outcome == SubscriptionUpdateResult.Updated || outcome == SubscriptionUpdateResult.Unchanged;
+                var fresh = result.Configs.Where(IsPoolableSubscriptionConfig).ToList();
+                if (!updated || fresh.Count == 0)
+                {
+                    SimpleLogger.Log($"[Subscriptions] '{name}' refresh had no usable configs. Using {stored.Count} stored config(s).");
+                    return stored;
+                }
+                SimpleLogger.Log(
+                    $"[Subscriptions] '{name}' refreshed: {fresh.Count} config(s), {(changed ? "stored list replaced" : "stored list unchanged")}.");
+                Dispatcher.UIThread.Post(() => Pages.SettingsPage.Instance?.NotifySubscriptionsChanged());
+                return fresh;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                SimpleLogger.Log($"[Subscriptions] '{name}' refresh timed out (15s). Using {stored.Count} stored config(s).");
+                return stored;
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log($"[Subscriptions] '{name}' refresh error: {ex.Message}. Using {stored.Count} stored config(s).");
+                return stored;
+            }
+        }
+
         private async Task<string?> ScrapeFastestConfigAsync(CancellationToken ct)
         {
             List<CrimsonX.Services.ConfigTestResult> passedScraped = new List<CrimsonX.Services.ConfigTestResult>();
-            int si = -1;
-            while (si < WorkerSourceCount && passedScraped.Count < 4)
+
+            async Task TestScrapeSourceAsync(List<string>? configs, string label)
             {
-                ct.ThrowIfCancellationRequested();
-                var configs = si == -1 ? CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin")) : await FetchConfigsFromWorker(si, ct);
-                if (si == -1 && configs != null)
-                {
-                    configs = configs.Where(c => !CrimsonX.Services.XrayLinkParser.IsGrpcOutbound(c)).ToList();
-                }
-                if (configs == null || configs.Count == 0) { si++; continue; }
+                if (configs == null || configs.Count == 0) return;
+                configs = configs.Where(c => !CrimsonX.Services.XrayLinkParser.IsGrpcOutbound(c)
+                                          && !CrimsonX.Services.XrayLinkParser.IsGrpcLink(c)).ToList();
                 if (!string.IsNullOrWhiteSpace(_cfg.CustomConfig1) && CrimsonX.Services.XrayLinkParser.TryParseCustomConfig(_cfg.CustomConfig1, out string c1Json))
                 {
                     configs.RemoveAll(c => c == c1Json || c.Contains(c1Json));
@@ -814,7 +925,8 @@ namespace CrimsonX
                 {
                     configs.RemoveAll(c => c == c2Json || c.Contains(c2Json));
                 }
-                if (configs.Count == 0) { si++; continue; }
+                if (configs.Count == 0) return;
+                CrimsonX.Services.SimpleLogger.Log($"[Connect] Scraping {label}: {configs.Count} config(s).");
                 var q = new System.Collections.Concurrent.ConcurrentQueue<string>(configs);
                 var tasks = new List<Task<CrimsonX.Services.ConfigTestResult>>();
                 while (passedScraped.Count < 4 && q.TryDequeue(out string cfg))
@@ -834,19 +946,44 @@ namespace CrimsonX
                         }
                     }
                 }
+            }
+
+            var poolSubscriptions = AppSubscriptionStore.PoolSubscriptions();
+            foreach (var sub in poolSubscriptions)
+            {
+                if (passedScraped.Count >= 4) break;
+                ct.ThrowIfCancellationRequested();
+                string name = string.IsNullOrWhiteSpace(sub.Name)
+                    ? sub.Kind == SubscriptionKind.Local ? "local subscription" : sub.Url
+                    : sub.Name;
+                CrimsonX.Services.SimpleLogger.Log(
+                    $"[Subscriptions] ADD TO THE POOL: {(sub.Kind == SubscriptionKind.Local ? "loading" : "fetching")} " +
+                    $"'{name}' ({(sub.Kind == SubscriptionKind.Local ? "local" : "online")}) for the custom-config fallback.");
+                var poolConfigs = await FetchSubscriptionPoolConfigsAsync(sub, ct);
+                await TestScrapeSourceAsync(poolConfigs,
+                    $"subscription '{name}' ({(sub.Kind == SubscriptionKind.Local ? "local" : "online")})");
+            }
+
+            int si = -1;
+            while (si < WorkerSourceCount && passedScraped.Count < 4)
+            {
+                ct.ThrowIfCancellationRequested();
+                var configs = si == -1 ? CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin")) : await FetchConfigsFromWorker(si, ct);
+                await TestScrapeSourceAsync(configs, si == -1 ? "cache" : $"source {si}");
                 si++;
             }
             if (passedScraped.Count == 0) return null;
             Dispatcher.UIThread.Post(() => SetConnectButtonProgress(60));
-            var customSpeedTasks = passedScraped.Select(async r =>
+            var customSpeeds = await CrimsonX.Services.ConfigTester.SpeedBatchAsync(
+                passedScraped.Select(r => r.OutboundJson).ToList(),
+                _cfg,
+                ct,
+                verifyFlow: false);
+            for (int i = 0; i < passedScraped.Count && i < customSpeeds.Length; i++)
             {
-                var speed = await CrimsonX.Services.ConfigTester.TestSpeedStabilityAsync(
-                    r.OutboundJson, _cfg, ct, preferredTarget: null, verifyFlow: false);
-                CrimsonX.Services.ConfigTester.ApplySpeedResult(r, speed);
-                return r;
-            }).ToList();
-            var speedResults = await Task.WhenAll(customSpeedTasks);
-            var fastest = CrimsonX.Services.ConfigTester.RankForConnection(speedResults).FirstOrDefault();
+                CrimsonX.Services.ConfigTester.ApplySpeedResult(passedScraped[i], customSpeeds[i]);
+            }
+            var fastest = CrimsonX.Services.ConfigTester.RankForConnection(passedScraped).FirstOrDefault();
             return fastest?.OutboundJson;
         }
 
@@ -1337,15 +1474,13 @@ namespace CrimsonX
                             }
                             if (passedConfigs.Count > 0)
                             {
-                                var speedTasks = passedConfigs.Select(async cfgTest =>
+                                var batchSpeeds = await ConfigTester.SpeedBatchAsync(
+                                    passedConfigs.Select(c => c.OutboundJson).ToList(), _cfg, ct);
+                                for (int i = 0; i < passedConfigs.Count && i < batchSpeeds.Length; i++)
                                 {
-                                    ct.ThrowIfCancellationRequested();
-                                    var speed = await Task.Run(
-                                        () => ConfigTester.TestSpeedStabilityAsync(cfgTest.OutboundJson, _cfg, ct), ct);
-                                    ConfigTester.ApplySpeedResult(cfgTest, speed);
-                                    return cfgTest;
-                                });
-                                var speedTestedConfigs = ConfigTester.RankVerifiedConfigs(await Task.WhenAll(speedTasks));
+                                    ConfigTester.ApplySpeedResult(passedConfigs[i], batchSpeeds[i]);
+                                }
+                                var speedTestedConfigs = ConfigTester.RankVerifiedConfigs(passedConfigs);
                                 var replacements = speedTestedConfigs.Take(needed).Select(x => x.OutboundJson).ToList();
                                 if (replacements.Count == 0)
                                 {

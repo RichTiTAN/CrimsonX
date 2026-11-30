@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using CrimsonX.Helpers;
 using CrimsonX.Localization;
 using CrimsonX.Services;
 
@@ -31,6 +32,7 @@ namespace CrimsonX.Dialogs
             _scope = scope;
             FlowDirection = AppStrings.IsPersian ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
             Title = AppStrings.RawEditorTitle;
+            titleBar.Title = Title;
             lblRawHint.Text = AppStrings.RawEditorHint;
             txtRawConfig.Text = existing ?? "";
             txtRawConfig.AttachedToVisualTree += (_, _) => txtRawConfig.Focus();
@@ -55,13 +57,13 @@ namespace CrimsonX.Dialogs
 
         private void Save_Click(object? sender, RoutedEventArgs e) => Accept();
 
-        private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
+        private void Cancel_Click(object? sender, RoutedEventArgs e) => DialogMotion.Close(this, null);
 
         private void Dialog_KeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
             {
-                Close(null);
+                DialogMotion.Close(this, null);
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
@@ -91,7 +93,7 @@ namespace CrimsonX.Dialogs
                 ShowError(error);
                 return;
             }
-            Close(raw);
+            DialogMotion.Close(this, raw);
         }
     }
 }

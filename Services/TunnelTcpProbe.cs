@@ -27,6 +27,20 @@ namespace CrimsonX.Services
 
         private const int IpUnicastIf = 31;
 
+        internal static Func<string, IReadOnlyList<IPAddress>> SystemLookup = DefaultSystemLookup;
+
+        internal static Func<string, string, IReadOnlyList<string>> Resolver = TunnelResolver.Resolve;
+
+        private static IReadOnlyList<IPAddress> DefaultSystemLookup(string host)
+        {
+            try { return Dns.GetHostAddresses(host) ?? Array.Empty<IPAddress>(); }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+                return Array.Empty<IPAddress>();
+            }
+        }
+
         public sealed class TResult
         {
             public bool Ok { get; set; }
@@ -100,7 +114,7 @@ namespace CrimsonX.Services
             {
                 foreach (int port in Ports(remote.Item2, remote.Item3))
                 {
-                    foreach (var address in Resolve(remote.Item1))
+                    foreach (var address in Resolve(remote.Item1, adapterIp))
                     {
                         candidates.Add(new Candidate
                         {
@@ -296,25 +310,46 @@ namespace CrimsonX.Services
             return false;
         }
 
-        private static List<IPAddress> Resolve(string host)
+        internal static List<IPAddress> Resolve(string host, string sourceAddress)
         {
             var list = new List<IPAddress>();
-            try
+            if (IPAddress.TryParse(host, out var literal))
             {
-                if (IPAddress.TryParse(host, out var literal))
+                list.Add(literal);
+                return list;
+            }
+            var system = SystemLookup(host) ?? Array.Empty<IPAddress>();
+            if (system.Count > 0 && system.All(address => BootstrapDns.IsPrivateAddress(address.ToString())))
+            {
+                var publicAnswers = new List<IPAddress>();
+                foreach (string answer in SafeResolver(host, sourceAddress))
                 {
-                    list.Add(literal);
+                    if (!IPAddress.TryParse(answer, out var address)) continue;
+                    if (BootstrapDns.IsPrivateAddress(answer)) continue;
+                    if (!publicAnswers.Contains(address)) publicAnswers.Add(address);
+                }
+                if (publicAnswers.Count > 0)
+                {
+                    list.AddRange(publicAnswers.Where(a => a.AddressFamily == AddressFamily.InterNetwork));
+                    list.AddRange(publicAnswers.Where(a => a.AddressFamily == AddressFamily.InterNetworkV6));
                     return list;
                 }
-                var found = Dns.GetHostAddresses(host) ?? new IPAddress[0];
-                list.AddRange(found.Where(a => a.AddressFamily == AddressFamily.InterNetwork));
-                list.AddRange(found.Where(a => a.AddressFamily == AddressFamily.InterNetworkV6));
             }
+            list.AddRange(system.Where(a => a.AddressFamily == AddressFamily.InterNetwork));
+            list.AddRange(system.Where(a => a.AddressFamily == AddressFamily.InterNetworkV6));
+            return list;
+        }
+
+        private static IReadOnlyList<string> SafeResolver(string host, string sourceAddress)
+        {
+            var resolver = Resolver;
+            if (resolver == null) return Array.Empty<string>();
+            try { return resolver(host, sourceAddress ?? "") ?? Array.Empty<string>(); }
             catch (Exception ex)
             {
                 SimpleLogger.Log(ex);
+                return Array.Empty<string>();
             }
-            return list;
         }
 
         private static bool TryConnect(Candidate candidate, Route route, int timeoutMs, out long ms, out bool timedOut, out string error)

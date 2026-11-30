@@ -9,6 +9,7 @@
 using Avalonia.Controls;
 using System.Windows.Input;
 using System;
+using CrimsonX.Helpers;
 
 namespace CrimsonX.Dialogs
 {
@@ -26,7 +27,7 @@ namespace CrimsonX.Dialogs
         {
             ButtonCommand = new RelayCommand(param => 
             {
-                Close(param?.ToString());
+                DialogMotion.Close(this, param?.ToString());
             });
             DataContext = this;
             InitializeComponent();
@@ -36,7 +37,7 @@ namespace CrimsonX.Dialogs
         {
             ButtonCommand = new RelayCommand(param => 
             {
-                Close(param?.ToString());
+                DialogMotion.Close(this, param?.ToString());
             });
             DataContext = this;
             if (isManual)

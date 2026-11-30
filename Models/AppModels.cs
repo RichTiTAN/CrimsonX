@@ -24,6 +24,8 @@ namespace CrimsonX.Models
         public bool CustomConfig2Enabled { get; set; } = true;
         public bool FetchConfigWhenOneProvided { get; set; } = false;
         public bool EnableCustomConfigObfuscation { get; set; } = false;
+        public bool EnableDpiBypass { get; set; } = false;
+        public string DpiBypassPreset { get; set; } = "balanced";
         public bool ShowIpsecProfileButton { get; set; } = false;
 
         public bool EnablePerConfigAdapters { get; set; } = false;
@@ -41,6 +43,7 @@ namespace CrimsonX.Models
         public bool PinTopBar { get; set; } = true;
 
         public bool HideStarPrompt { get; set; } = false;
+        public bool HideSubscriptionPoolWarning { get; set; } = false;
 
         public bool AutoStart { get; set; } = true;
         public string StartupTab { get; set; } = "Home";
