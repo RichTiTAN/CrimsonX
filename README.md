@@ -33,6 +33,7 @@ Unlike standard clients, CrimsonX features a **dynamic pipeline** that constantl
 -  **LAN Sharing:** Share your VPN connection over the local network, with optional Username/Password authentication.
 -  **DNS Control:** Built-in support for secure DNS-over-HTTPS (DoH) and customizable System DNS fallbacks. Name resolution follows the traffic path - proxied apps resolve through the node, direct/bypassed apps resolve directly, so a dead node cannot take down DNS for the traffic that was never proxied.
 -  **Client-side DPI bypass:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (split, record-only, strong) in **Settings → CONNECTION**, with no driver to install. The app's own probes use the same settings, so nodes are tested the way they will be used.
+-  **WARP:** Built-in support to use WARP as your entry node using the aether core. this helps with bypassing restrictions.
 
 ##  Security and trust
 
