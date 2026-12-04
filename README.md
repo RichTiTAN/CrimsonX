@@ -11,13 +11,13 @@
 
 ##  Overview
 
-**CrimsonX** is an advanced proxy/vpn client for Windows built with C# and Avalonia UI. It takes advantage of the powerful **Xray-core** and **sing-box** engines under the hood, wrapping them in a beautiful, highly animated, and user-friendly interface.
+**CrimsonX** is an advanced proxy/vpn client for Windows built with C# and Avalonia UI. It takes advantage of the **Xray-core** and **sing-box** engines under the hood, wrapping them in a beautiful and user-friendly interface.
 
 Unlike standard clients, CrimsonX features a **dynamic pipeline** that constantly pulls, tests, and caches the fastest configurations in the background. It automatically load-balances traffic across multiple nodes to ensure uninterrupted, high-speed connectivity.
 
 ##  Key Features
 
--  **Seamless Proxy and VPN integration:** Uses `Xray-core` for proxying and load-balancing, and `sing-box` for seamless system-wide VPN Mode (TUN).
+-  **Proxy and VPN integration:** Uses `Xray-core` for proxying and load-balancing, and `sing-box` for seamless system-wide VPN Mode (TUN).
 -  **Seamless Swapping mechanism:** Actively checking and swapping dead configs for healthy ones.
 -  **Intelligent Load Balancing:** Distribute traffic using multiple policies:
       - Round Robin: Evenly distributes connections across all active nodes.
@@ -25,31 +25,16 @@ Unlike standard clients, CrimsonX features a **dynamic pipeline** that constantl
       - Least Load: Dynamically selects the node with the fewest active connections.
       - Random: Picks a node at random for statistical distribution.
 -  **Dynamic Config Pipeline:** Automatically scrapes, background-tests, and caches working proxy configurations from remote workers, prioritizing cached configs on the next startup.
--  **Advanced Split Tunneling:** Fine-tune your routing rules:
+-  **Advanced Split Tunneling:** 
       - Exclude specific continents (Geo-IP based routing).
       - Enable Ad-Blocker to filter malicious and tracking requests.
       - Bypass proxy for specific apps or IPs (Direct UDP support).
 -  **Apps & Games Routing:** A dedicated hub to manage TCP/UDP routing, adapter binding, and region matching for specific applications and games.
 -  **LAN Sharing:** Share your VPN connection over the local network, with optional Username/Password authentication.
--  **DNS Control:** Built-in support for secure DNS-over-HTTPS (DoH) and customizable System DNS fallbacks. Name resolution follows the traffic path - proxied apps resolve through the node, direct/bypassed apps resolve directly, so a dead node cannot take down DNS for the traffic that was never proxied.
--  **Client-side DPI bypass:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (split, record-only, strong) in **Settings → CONNECTION**, with no driver to install. The app's own probes use the same settings, so nodes are tested the way they will be used.
+-  **DNS Control:** Built-in support for secure DNS-over-HTTPS (DoH) and customizable System DNS that only apply during connection. Name resolution follows the traffic path - proxied apps resolve through the node, direct/bypassed apps resolve directly, so a dead node cannot take down DNS for the traffic that was never proxied.
+-  **Client-side DPI bypass and Obfuscation:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (LIGHT, BALANCED, STRONG) in **Settings → CONNECTION**, and an Obfuscation option in "CUSTOM CONFIGS" in Settings for UDP OpenVPN UDP and Wireguard.
 -  **WARP:** Built-in support to use WARP as your entry node using the aether core. this helps with bypassing restrictions.
 
-##  Security and trust
-
-The default connection path is not a tunnel you control. CrimsonX scrapes **publicly published proxy configurations** from remote sources, tests them, and load-balances your traffic across whichever ones currently answer.
-
-- Those servers belong to third parties. CrimsonX does not run them, and has **no control over how they are configured, who operates them, what they log, or whether they are safe**.
-- A scraped node can be misconfigured, malicious, or run by someone with an interest in what passes through it. It carries your traffic, and it is the only thing standing between your connection and the destination: it sees your address, the destinations you reach, your DNS queries and any traffic that is not TLS, and it can log all of it.
-- Treat the default path as fine for casual browsing, not as a privacy guarantee.
-
-If what you do needs to be trustworthy, use infrastructure you control:
-
-- **Exit node** — hand CrimsonX your own server as the exit. Traffic still travels over the scraped nodes, but it leaves through your server under the protocol you configured — choose an encrypted one (VLESS+REALITY/TLS, Trojan, Hysteria2, WireGuard, OpenVPN) — so the public hop only carries an encrypted stream to it. That hop can still see that you connect and how much data moves, but not the content.
-- **Custom config** — paste your own VLESS/VMess/Trojan/Shadowsocks, WireGuard, OpenVPN, IKEv2 or AmneziaWG configuration, either from a provider you trust or from a server you run. A custom config never touches the scraped pool.
-- **Your own server as the first hop, with split routing or WARP**, if that fits how you work.
-
-> **Please do not use the default connection for sensitive work.** Without an exit node or a custom config, the operator of the node you land on learns your address, the sites and services you reach, and anything sent without TLS — and can log or act on it. Banking, work accounts and private messages belong on a server you run yourself: use it as the exit node, or import it as a custom config.
 
 ##  Screenshots
 
@@ -79,7 +64,7 @@ The source for CrimsonX 3.3.4 and later is published in this repository, so you 
 | Use it commercially | ask first: CrimsonVPN.Support@proton.me |
 | Official release builds | governed by the [CrimsonX EULA](EULA.txt), which also covers business use |
 
-Versions up to and including 3.3.3 were released under the **GNU General Public License (v3)**. That grant is not revoked, and their source stays available in the matching release tags and releases.
+Versions up to and including 3.3.3 were released under the **GNU General Public License (v3)**. That grant is not revoked, and their source stays available in the matching release tags and releases.  
 
 ###  Building from source
 
@@ -97,7 +82,23 @@ dotnet build CrimsonX.slnx
 
 The proxy engines (`Data\xray`, `Data\sing_box`, `Data\awg`, `Data\aether`, `Data\ipsec`) are not part of the repository: the release package ships prebuilt binaries. Without them the app starts, but it cannot tunnel. The engine build scripts and the test suite are not part of this repository.
 
-At runtime the stores in `Data\cache\*.bin` are encrypted with a 32-byte key that is generated on first use, wrapped with Windows DPAPI for the current Windows user, and kept in `Data\cache\data.key`. The key in `AppSecrets.cs` is only used to read stores written by older builds and as the fallback when DPAPI is unavailable, so an upgrade keeps your settings and saved credentials.
+At runtime the stores in `Data\cache\*.bin` are encrypted with a 32-byte key that is generated on first use, wrapped with Windows DPAPI for the current Windows user, and kept in `Data\cache\data.key`. The key in `AppSecrets.cs` is only used to read stores written by older builds and as the fallback when DPAPI is unavailable, so an upgrade keeps your settings and saved credentials.  
+
+##  Security and trust
+
+The default connection path is not a tunnel you control. CrimsonX scrapes **publicly published proxy configurations** from remote sources, tests them, and load-balances your traffic across whichever ones currently answer.
+
+- Those servers belong to third parties. CrimsonX does not run them, and has **no control over how they are configured, who operates them, what they log, or whether they are safe**.
+- A scraped node can be misconfigured, malicious, or run by someone with an interest in what passes through it. It carries your traffic, and it is the only thing standing between your connection and the destination: it sees your address, the destinations you reach, your DNS queries and any traffic that is not TLS, and it can log all of it.
+- Treat the default path as fine for casual browsing, not as a privacy guarantee.
+
+If what you do needs to be trustworthy, use infrastructure you control:
+
+- **Exit node** — hand CrimsonX your own server as the exit. Traffic still travels over the scraped nodes, but it leaves through your server under the protocol you configured — choose an encrypted one (VLESS+REALITY/TLS, Trojan, Hysteria2, WireGuard, OpenVPN) — so the public hop only carries an encrypted stream to it. That hop can still see that you connect and how much data moves, but not the content.
+- **Custom config** — paste your own VLESS/VMess/Trojan/Shadowsocks, WireGuard, OpenVPN, IKEv2 or AmneziaWG configuration, either from a provider you trust or from a server you run. A custom config never touches the scraped pool.
+- **Your own server as the first hop, with split routing or WARP**, if that fits how you work.
+
+> **Please do not use the default connection for sensitive work.** Without an exit node or a custom config, the operator of the node you land on learns your address, the sites and services you reach, and anything sent without TLS — and can log or act on it. Banking, work accounts and private messages belong on a server you run yourself: use it as the exit node, or import it as a custom config.
 
 ##  Configuration & Usage
 
