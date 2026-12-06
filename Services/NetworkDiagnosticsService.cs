@@ -398,6 +398,7 @@ namespace CrimsonX.Services
                     _dnSum += diffDn;
                     _dnHistory.Enqueue(diffDn);
                     if (_dnHistory.Count > HistorySamples) _dnSum -= _dnHistory.Dequeue();
+                    TunnelTrafficWatch.RecordThroughput(diffUp + diffDn);
                     double spdUpRaw = diffUp / elapsed;
                     double spdDnRaw = diffDn / elapsed;
                     StatsUpdated?.Invoke(new StatsSnapshot

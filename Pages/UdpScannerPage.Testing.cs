@@ -10,6 +10,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -231,7 +232,9 @@ namespace CrimsonX.Pages
             }
             if (_items.Count > 0)
             {
-                _items.Sort((a, b) => a.Ping.CompareTo(b.Ping));
+                var sorted = _items.OrderBy(item => item.Ping).ToList();
+                _items.Clear();
+                foreach (var item in sorted) _items.Add(item);
                 RefreshResults();
             }
             _lastPadded = padded;

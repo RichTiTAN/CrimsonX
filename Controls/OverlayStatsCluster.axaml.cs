@@ -123,7 +123,7 @@ namespace CrimsonX.Controls
         protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            _timer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _timer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
             _timer.Tick -= OnTick;
             _timer.Tick += OnTick;
             _timer.Start();

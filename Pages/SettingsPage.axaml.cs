@@ -27,6 +27,8 @@ namespace CrimsonX.Pages
     {
         private bool _isInitializingSettings = true;
         private bool _settingsInitialSyncDone;
+        private int _settingsSyncDepth;
+        private bool _syncingStartupTab;
 
         private bool _lbResetByPage;
         public static SettingsPage? Instance { get; private set; }
@@ -76,7 +78,8 @@ namespace CrimsonX.Pages
 
         public void SyncUI()
     {
-        _isInitializingSettings = true;
+        if (_settingsSyncDepth == 0) _isInitializingSettings = true;
+        _settingsSyncDepth++;
         try 
         {
             SyncWarpUI();
@@ -85,9 +88,17 @@ namespace CrimsonX.Pages
             var cmbStartup = this.FindControl<global::Avalonia.Controls.ComboBox>("cmbStartupTab");
             if (cmbStartup != null) {
                 int target = (_cfg.StartupTab == "AppsGames") ? 1 : 0;
-                if (cmbStartup.SelectedIndex == target)
-                    cmbStartup.SelectedIndex = -1;   
-                cmbStartup.SelectedIndex = target;
+                _syncingStartupTab = true;
+                try
+                {
+                    if (cmbStartup.SelectedIndex == target)
+                        cmbStartup.SelectedIndex = -1;
+                    cmbStartup.SelectedIndex = target;
+                }
+                finally
+                {
+                    _syncingStartupTab = false;
+                }
             }
             var btnBootTog = this.FindControl<global::Avalonia.Controls.ToggleSwitch>("btnBootTog");
             if (btnBootTog != null) btnBootTog.IsChecked = _cfg.LaunchOnBoot;
@@ -154,7 +165,8 @@ namespace CrimsonX.Pages
         }
         finally
         {
-            _isInitializingSettings = false;
+            _settingsSyncDepth--;
+            if (_settingsSyncDepth == 0) _isInitializingSettings = false;
         }
         if (!_settingsInitialSyncDone)
         {
@@ -943,14 +955,13 @@ namespace CrimsonX.Pages
         private static List<string> AdapterItems()
         {
             var items = new List<string>();
-            foreach (var adapter in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var adapter in CrimsonX.Services.ConnectivityService.Snapshot())
             {
-                if (adapter.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                if (adapter.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
-                var ipv4 = adapter.GetIPProperties().UnicastAddresses
-                    .FirstOrDefault(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
-                if (ipv4 != null && !string.IsNullOrWhiteSpace(ipv4.Address.ToString()))
-                    items.Add($"{adapter.Name} - {ipv4.Address}");
+                if (!adapter.IsUp) continue;
+                if (adapter.Type == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+                var ipv4 = adapter.Ipv4Addresses.FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(ipv4))
+                    items.Add($"{adapter.Name} - {ipv4}");
             }
             return items;
         }
@@ -1056,7 +1067,7 @@ namespace CrimsonX.Pages
             list.RemoveAt(slot - 1);
             MainWindow.Instance.RequestConfigSave();
             RefreshLbAdapterCombos();
-            if (hadPick && MainWindow.Instance.State.IsEngineRunning)
+            if (hadPick && cfg.EnableLoadBalanceAdapters && MainWindow.Instance.State.IsEngineRunning)
                 MainWindow.Instance.ShowToast(CrimsonX.Localization.AppStrings.ToastReconnectChanges);
         }
 
@@ -1069,7 +1080,9 @@ namespace CrimsonX.Pages
             string picked = cmb.SelectedItem as string ?? "";
             StoreLbSlot(slot, picked);
             RefreshLbAdapterCombos();
-            if (!string.IsNullOrWhiteSpace(picked) && MainWindow.Instance.State.IsEngineRunning)
+            if (!string.IsNullOrWhiteSpace(picked)
+                && MainWindow.Instance.Config.EnableLoadBalanceAdapters
+                && MainWindow.Instance.State.IsEngineRunning)
                 MainWindow.Instance.ShowToast(CrimsonX.Localization.AppStrings.ToastReconnectChanges);
         }
 
@@ -1243,6 +1256,10 @@ namespace CrimsonX.Pages
                 var udpTitle = this.FindControl<TextBlock>("lblUdpCapableTitle");
                 CrimsonX.Localization.AppStrings.Apply(udpTitle, CrimsonX.Localization.AppStrings.UdpCapableNodesTitle);
                 CrimsonX.Localization.AppStrings.ApplyToolTip(udpTitle, CrimsonX.Localization.AppStrings.TtUdpCapableNodes);
+                var dummyTitle = this.FindControl<TextBlock>("lblDummyXrayTitle");
+                CrimsonX.Localization.AppStrings.Apply(dummyTitle, CrimsonX.Localization.AppStrings.DummyXrayConfigTitle);
+                CrimsonX.Localization.AppStrings.ApplyToolTip(dummyTitle, CrimsonX.Localization.AppStrings.TtDummyXrayConfig);
+                RefreshDummyXrayButton();
                 CrimsonX.Localization.AppStrings.Apply(this.FindControl<TextBlock>("lblLbPolicyTitle"), CrimsonX.Localization.AppStrings.LoadBalancePolicyTitle);
                 CrimsonX.Localization.AppStrings.ApplyBtn(this.FindControl<Button>("btnLbAddAdapter"), CrimsonX.Localization.AppStrings.LoadBalanceAddAdapter);
                 CrimsonX.Localization.AppStrings.ApplyBtn(this.FindControl<Button>("btnLbScanAdapters"), CrimsonX.Localization.AppStrings.OverlayScanAdapters);
@@ -1710,9 +1727,54 @@ namespace CrimsonX.Pages
 
         // ── Startup & System Setting Toggles ──
 
+        internal void RefreshDummyXrayButton()
+        {
+            var button = this.FindControl<Button>("btnDummyXrayConnect");
+            var label = this.FindControl<TextBlock>("lblDummyXrayConnect");
+            if (button == null || label == null) return;
+            var main = MainWindow.Instance;
+            if (main == null)
+            {
+                label.Text = CrimsonX.Localization.AppStrings.StatusConnect;
+                button.IsEnabled = true;
+                return;
+            }
+            if (main.DummyXrayActive && main.State.IsConnected)
+            {
+                label.Text = CrimsonX.Localization.AppStrings.StatusDisconnect;
+                button.IsEnabled = true;
+                return;
+            }
+            if (main.DummyXrayActive && (main.State.IsEngineRunning || main.State.IsReconnecting))
+            {
+                label.Text = CrimsonX.Localization.AppStrings.StatusConnecting;
+                button.IsEnabled = false;
+                return;
+            }
+            label.Text = CrimsonX.Localization.AppStrings.StatusConnect;
+            button.IsEnabled = true;
+        }
+
+        private async void BtnDummyXrayConnect_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            var main = MainWindow.Instance;
+            if (main == null) return;
+            if (main.DummyXrayActive && main.State.IsConnected)
+            {
+                main.ConnectDisconnect();
+                return;
+            }
+            if (main.State.IsConnected || main.State.IsEngineRunning || main.State.IsReconnecting)
+            {
+                main.ShowToast(CrimsonX.Localization.AppStrings.ToastDummyXrayBusy, ToastKind.Info);
+                return;
+            }
+            await main.ConnectDummyXrayAsync();
+        }
+
             private void CmbStartupTab_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_isInitializingSettings) return;
+        if (_isInitializingSettings || _syncingStartupTab) return;
         var cmb = sender as global::Avalonia.Controls.ComboBox;
         if (cmb != null && cmb.SelectedIndex >= 0)
         {

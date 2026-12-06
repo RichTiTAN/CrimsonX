@@ -9,11 +9,13 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using CrimsonX.Models;
@@ -21,15 +23,29 @@ using CrimsonX.Services;
 
 namespace CrimsonX.Controls;
 
-public class LocationOption
+public class LocationOption : INotifyPropertyChanged
 {
     public string Tag { get; set; } = "";
 
     public string DisplayName { get; set; } = "";
 
-    public bool IsSelected { get; set; }
+    private bool _isSelected;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNotSelected)));
+        }
+    }
 
     public bool IsNotSelected => !IsSelected;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Kind { get; set; } = "region";
 
@@ -73,6 +89,32 @@ internal static class LocationFlags
         }
         Cache[cc] = image;
         return image;
+    }
+
+    private static List<string>? _preloadCodes;
+    private static int _preloadIndex;
+
+    public static void Preload(IEnumerable<string>? codes)
+    {
+        if (codes == null) return;
+        _preloadCodes = codes.Where(code => !string.IsNullOrWhiteSpace(code))
+                             .Distinct(StringComparer.OrdinalIgnoreCase)
+                             .ToList();
+        _preloadIndex = 0;
+        SchedulePreload();
+    }
+
+    private static void SchedulePreload()
+    {
+        var codes = _preloadCodes;
+        if (codes == null || _preloadIndex >= codes.Count) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(codes, _preloadCodes)) return;
+            int end = Math.Min(_preloadIndex + 8, codes.Count);
+            for (; _preloadIndex < end; _preloadIndex++) For(codes[_preloadIndex]);
+            SchedulePreload();
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 }
 
@@ -135,12 +177,14 @@ public partial class NavigationBar : UserControl
         var lstLocations = this.FindControl<ItemsControl>("lstLocations");
         if (lstLocations != null) lstLocations.ItemsSource = LocationOptions;
         CountryExitFeed.Changed += OnCountryFeedChanged;
+        LocationFlags.Preload(CountryExitFeed.Nodes.Select(node => node.Code));
     }
 
     private void OnCountryFeedChanged()
     {
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
+            LocationFlags.Preload(CountryExitFeed.Nodes.Select(node => node.Code));
             var popup = this.FindControl<Popup>("LocationsPopup");
             if (popup?.IsOpen == true && CountriesMode) RefreshLocationOptions();
         });
@@ -262,6 +306,44 @@ public partial class NavigationBar : UserControl
         LocationOptions.Clear();
         if (CountriesMode) BuildCountryOptions(cfg);
         else BuildRegionOptions(cfg);
+    }
+
+    private void UpdateSelection()
+    {
+        var cfg = MainWindow.Instance?.Config;
+        if (cfg == null) return;
+        if (CountriesMode)
+        {
+            bool sourceIsCustom = string.Equals(cfg.ExitNodeSource, "CUSTOM", StringComparison.OrdinalIgnoreCase);
+            bool auto = cfg.ExitNodeAuto == true;
+            bool exitOn = cfg.EnableV2rayChain == true;
+            string chosen = (cfg.ExitNodeCountry ?? "").Trim();
+            foreach (var option in LocationOptions)
+            {
+                option.IsSelected = option.Kind switch
+                {
+                    "auto" => auto,
+                    "custom" => sourceIsCustom && !auto,
+                    "country" => !sourceIsCustom && exitOn
+                                 && string.Equals(option.Tag, chosen, StringComparison.OrdinalIgnoreCase),
+                    _ => false
+                };
+            }
+            return;
+        }
+        var excluded = cfg.ExcludedContinents ?? new List<string>();
+        int excludedCount = ContinentNames.Count(name => excluded.Contains(name));
+        if (cfg.EnableExcludedContinents && (excludedCount == 0 || excludedCount >= ContinentNames.Length))
+            cfg.EnableExcludedContinents = false;
+        bool filtering = cfg.EnableExcludedContinents
+                         && excludedCount > 0 && excludedCount < ContinentNames.Length;
+        foreach (var option in LocationOptions)
+        {
+            if (option.Kind != "region") continue;
+            option.IsSelected = option.Tag == AllTag
+                ? !filtering
+                : filtering && !excluded.Contains(option.Tag ?? "");
+        }
     }
 
     private void BuildRegionOptions(AppConfig? cfg)
@@ -483,7 +565,7 @@ public partial class NavigationBar : UserControl
         bool allowEverything = selected.Count == 0;
         cfg.EnableExcludedContinents = !allowEverything;
         cfg.ExcludedContinents = allowEverything ? new List<string>() : ExcludedContinentsFor(selected);
-        RefreshLocationOptions();
+        UpdateSelection();
         CrimsonX.Pages.SettingsPage.Instance?.RefreshExitNodePane();
         window!.RequestConfigSave();
         if (window.State.IsEngineRunning)
@@ -536,7 +618,7 @@ public partial class NavigationBar : UserControl
             if (node == null) return;
             changed = CountryExitFeed.SelectCountry(cfg, node);
         }
-        RefreshLocationOptions();
+        UpdateSelection();
         window.RequestConfigSave();
         if (changed && window.State.IsEngineRunning) window.SmartRestartXray();
         CrimsonX.Pages.SettingsPage.Instance?.RefreshExitNodePane();
@@ -547,14 +629,13 @@ public partial class NavigationBar : UserControl
 
     public void SelectTab(string tag)
     {
-        foreach (var radio in this.GetVisualDescendants().OfType<RadioButton>())
-        {
-            if (radio.Tag is string candidate && candidate == tag)
-            {
-                radio.IsChecked = true;
-                return;
-            }
-        }
+        var radio = this.GetVisualDescendants()
+                        .OfType<RadioButton>()
+                        .FirstOrDefault(r => r.Tag is string candidate && candidate == tag)
+                    ?? this.GetLogicalDescendants()
+                        .OfType<RadioButton>()
+                        .FirstOrDefault(r => r.Tag is string candidate && candidate == tag);
+        if (radio != null) radio.IsChecked = true;
     }
 
     private void NavButton_Checked(object? sender, RoutedEventArgs e)

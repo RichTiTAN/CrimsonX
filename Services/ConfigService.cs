@@ -29,6 +29,7 @@ namespace CrimsonX.Services
                 EnableAppRules = config.EnableAppRules,
                 PauseGlows = config.PauseGlows,
                 DisableGlows = config.DisableGlows,
+                PauseAllAnimations = config.PauseAllAnimations,
                 CustomConfig1 = config.CustomConfig1,
                 CustomConfig2 = config.CustomConfig2,
                 CustomConfig1Enabled = config.CustomConfig1Enabled,

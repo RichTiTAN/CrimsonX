@@ -126,6 +126,14 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+
+                    <Border Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="15,10">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <PathIcon Data="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M9,7H11V17H9V7M13,7H15V17H13V7Z" Width="14" Height="14" Foreground="#8B949E" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock x:Name="lblPauseAllAnimations" Grid.Column="1" Text="PAUSE ALL ANIMATIONS" Foreground="#8B949E" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            <ToggleSwitch x:Name="togPauseAllAnimations" Grid.Column="2" IsCheckedChanged="PauseAllAnimations_CheckedChanged" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
 </StackPanel>
         </Border>
     </Grid>

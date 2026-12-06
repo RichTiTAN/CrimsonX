@@ -782,7 +782,7 @@ namespace CrimsonX.Localization
 
         public static string AdapterBinding     => IsPersian ? "اتصال به آداپتور" : "BIND ADAPTER";
 
-        public static string WarpProtocolLabel  => IsPersian ? "پروتکل WARP" : "WARP PROTOCOL";
+        public static string WarpProtocolLabel  => "WARP";
 
         public static string OverlayScanAdapters => IsPersian ? "اسکن آداپتورها" : "SCAN ADAPTERS";
         public static string ScanAdapters       => IsPersian ? "اسکن"            : "SCAN";
@@ -993,6 +993,8 @@ namespace CrimsonX.Localization
 
         public static string ThemeManageGlow => IsPersian ? "مدیریت پس زمینه" : "MANAGE GLOW";
 
+        public static string ThemePauseAllAnimations => IsPersian ? "توقف همه انیمیشن ها" : "PAUSE ALL ANIMATIONS";
+
         // ── About ──
 
         public static string AboutVersion       => IsPersian ? "نسخه"              : "VERSION";
@@ -1026,6 +1028,24 @@ namespace CrimsonX.Localization
         public static string TtUdpCapableNodes => IsPersian
             ? "فقط به نود هایی وصل شو که تست UDP را پاس می کنند. با خاموش کردن این گزینه، تست UDP هنگام اتصال و در تست های پس زمینه انجام نمی شود."
             : "Only connect to nodes that pass a UDP test. Turn this off to skip the UDP check during the connection and the background testing.";
+
+        public static string DummyXrayConfigTitle => IsPersian ? "کانفیگ آزمایشی Xray" : "DUMMY XRAY CONFIG";
+
+        public static string TtDummyXrayConfig => IsPersian
+            ? "یک سرور VLESS محلی اجرا می کند و برنامه را از طریق آن وصل می کند."
+            : "Runs a local VLESS server and connects the app through it.";
+
+        public static string ToastDummyXrayBusy => IsPersian
+            ? "اول اتصال فعلی را قطع کنید."
+            : "Disconnect the current connection first.";
+
+        public static string ToastDummyXrayConnected => IsPersian
+            ? "با کانفیگ آزمایشی Xray متصل شد."
+            : "Connected with dummy Xray config.";
+
+        public static string ToastDummyXrayBindFallback => IsPersian
+            ? "آداپتور Bind Adapter در دسترس نیست؛ از مسیر پیش فرض استفاده شد."
+            : "Bind Adapter is unavailable; using the default route.";
 
         public static string TtAdapterBalancePolicy => IsPersian
             ? "نحوهٔ نوبت گیری آداپتورها: نوبتی هر اتصال جدید را به آداپتور بعدی می سپارد، تصادفی برای هر اتصال یکی را برمی گزیند، کمترین پینگ آداپتوری را که سریع تر پاسخ داده و کمترین بار کم ارتباط ترین آداپتور را نگه می دارد."
@@ -1158,9 +1178,9 @@ namespace CrimsonX.Localization
 
         public static string ToastLanAuthSaved => IsPersian ? "اطلاعات ورود ذخیره شد." : "Credentials saved.";
 
-        public static string ToastUpdateCheckTimeout => IsPersian ? "اتصال هنگام بررسی بروزرسانی قطع شد." : "Connection timed out while checking for updates.";
+        public static string ToastUpdateCheckTimeout => IsPersian ? "اتصال هنگام بررسی بروزرسانی قطع شد. پس از اتصال به برنامه دوباره تلاش کنید." : "Connection timed out while checking for updates. Try again after connecting to the app.";
 
-        public static string ToastUpdateDownloadTimeout => IsPersian ? "اتصال هنگام دانلود بروزرسانی قطع شد." : "Connection timed out while downloading the update.";
+        public static string ToastUpdateDownloadTimeout => IsPersian ? "اتصال هنگام دانلود بروزرسانی قطع شد. پس از اتصال به برنامه دوباره تلاش کنید." : "Connection timed out while downloading the update. Try again after connecting to the app.";
 
         public static string ToastUpdateFailedPrefix => IsPersian ? "خطا در بروزرسانی: " : "Failed to update: ";
 
@@ -1322,9 +1342,9 @@ namespace CrimsonX.Localization
 
         public static string DpiBypassPresetName(string preset) => (preset ?? "").Trim().ToLowerInvariant() switch
         {
-            "light"  => "LIGHT",
-            "strong" => "STRONG",
-            _        => "BALANCED"
+            "light"  => "Light",
+            "strong" => "Strong",
+            _        => "Balanced"
         };
 
 

@@ -82,7 +82,8 @@ public class AppRuleViewModel
         IsDefault = !string.IsNullOrEmpty(rule.DefaultKey);
         IsPinned  = rule.IsPinned;
         HasCountry = !string.IsNullOrEmpty(rule.Country);
-        HasRegion  = !string.IsNullOrEmpty(rule.Region);
+        HasRegion  = !string.IsNullOrEmpty(rule.Region)
+                  && !AppRulesSingboxBuilder.IsNoMatchmakingRegionKey(rule.DefaultKey);
         IsLauncher = string.Equals(rule.AppType, "Launcher", StringComparison.OrdinalIgnoreCase);
         IsBrowser  = AppsGamesOverlay.BrowserDefaultKeys.Contains(rule.DefaultKey ?? "", StringComparer.OrdinalIgnoreCase);
         IsMessenger = AppsGamesOverlay.IsMessengerKey(rule.DefaultKey);
@@ -153,9 +154,7 @@ public class AppRuleViewModel
         try
         {
             using var stream = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CrimsonX/Assets/icons/" + assetName));
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-            return new Bitmap(new MemoryStream(ms.ToArray()));
+            return Bitmap.DecodeToWidth(stream, 96, BitmapInterpolationMode.HighQuality);
         }
         catch
         {
@@ -2017,13 +2016,32 @@ catch (Exception ex)
                 return;
             }
             _overlayFillTarget = System.Math.Clamp(percent / 100.0, 0.0, 1.0);
+            if (CrimsonX.Helpers.MotionService.IsPaused)
+            {
+                _overlayFillCurrent = _overlayFillTarget;
+                bool pausedComingUp = CrimsonX.Services.ConnectPhaseUi.IsComingUp(_state.IsConnected, _state.IsEngineRunning, IsReapplying);
+                ApplyOverlayFill(_overlayFillCurrent, pausedComingUp && _overlayFillCurrent > 0.001);
+                ApplyOverlayConnectBreath(pausedComingUp);
+                _overlayFillTimer?.Stop();
+                _overlayBreathTimer?.Stop();
+                return;
+            }
             if (_overlayFillTimer == null)
             {
-                _overlayFillTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                _overlayFillTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
                 _overlayFillTimer.Tick += (s, e) =>
                 {
                     if (_overlayFillTarget < 0)
                     {
+                        _overlayFillTimer.Stop();
+                        return;
+                    }
+                    if (CrimsonX.Helpers.MotionService.IsPaused)
+                    {
+                        _overlayFillCurrent = _overlayFillTarget;
+                        bool pausedComingUp = CrimsonX.Services.ConnectPhaseUi.IsComingUp(_state.IsConnected, _state.IsEngineRunning, IsReapplying);
+                        ApplyOverlayFill(_overlayFillCurrent, pausedComingUp && _overlayFillCurrent > 0.001);
+                        ApplyOverlayConnectBreath(pausedComingUp);
                         _overlayFillTimer.Stop();
                         return;
                     }
@@ -2034,7 +2052,7 @@ catch (Exception ex)
                     }
                     double diff = _overlayFillTarget - _overlayFillCurrent;
                     if (System.Math.Abs(diff) < 0.005) _overlayFillCurrent = _overlayFillTarget;
-                    else _overlayFillCurrent += diff * 0.35;
+                    else _overlayFillCurrent += diff * 0.74;
                     bool comingUp = CrimsonX.Services.ConnectPhaseUi.IsComingUp(_state.IsConnected, _state.IsEngineRunning, IsReapplying);
                     bool showFill = comingUp && _overlayFillCurrent > 0.001;
                     ApplyOverlayFill(_overlayFillCurrent, showFill);
@@ -2060,16 +2078,30 @@ catch (Exception ex)
             if (_overlayBreathBorder == null)
                 _overlayBreathBorder = this.FindControl<Border>("panConnectBreath");
             if (_overlayBreathBorder == null) return;
-            _overlayBreathBorder.Opacity = _overlayBreath.Next(DateTime.UtcNow, comingUp);
+            _overlayBreathBorder.Opacity = CrimsonX.Helpers.MotionService.IsPaused
+                ? (comingUp ? CrimsonX.Services.ConnectBreath.PeakOpacity : 0)
+                : _overlayBreath.Next(DateTime.UtcNow, comingUp);
         }
 
         private void EnsureOverlayBreathTicker()
         {
+            if (CrimsonX.Helpers.MotionService.IsPaused)
+            {
+                _overlayBreathTimer?.Stop();
+                return;
+            }
             if (_overlayBreathTimer == null)
             {
-                _overlayBreathTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                _overlayBreathTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
                 _overlayBreathTimer.Tick += (s, e) =>
                 {
+                    if (CrimsonX.Helpers.MotionService.IsPaused)
+                    {
+                        bool pausedComingUp = CrimsonX.Services.ConnectPhaseUi.IsComingUp(_state.IsConnected, _state.IsEngineRunning, IsReapplying);
+                        ApplyOverlayConnectBreath(pausedComingUp);
+                        _overlayBreathTimer.Stop();
+                        return;
+                    }
                     if (!IsEffectivelyVisible)
                     {
                         _overlayBreathTimer.Stop();

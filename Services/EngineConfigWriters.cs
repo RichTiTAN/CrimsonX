@@ -769,6 +769,26 @@ namespace CrimsonX.Services
             return outbound;
         }
 
+        private static void UseSystemDnsForDummy(JObject document)
+        {
+            if (document["dns"] is not JObject dns || dns["servers"] is not JArray servers) return;
+            foreach (JToken token in servers)
+            {
+                if (token is not JObject server) continue;
+                string tag = server["tag"]?.ToString() ?? "";
+                if (tag != "dns_direct" && tag != "dns_proxy") continue;
+                server.Remove("server");
+                server.Remove("server_port");
+                server.Remove("path");
+                server.Remove("headers");
+                server.Remove("tls");
+                server.Remove("detour");
+                server["type"] = "local";
+            }
+            SimpleLogger.LogFirst("dummy-system-dns",
+                "[Dummy] sing-box DNS uses the system resolver; DoH is skipped while the dummy config is connected.");
+        }
+
         public static bool Write(AppConfig config, string sbDir, bool skipExitNode = false)
         {
             var currentExe = Path.GetFileName(System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "");
@@ -883,8 +903,8 @@ namespace CrimsonX.Services
                 {
                     new { domain_keyword = new[] { "stun", "cdn77", "datapacket" }, action = "route", server = "dns_direct" }
                 };
-                if (!fakeIp && rules.DnsRules.Count > 0)
-                    dnsRules.AddRange(rules.DnsRules);
+                if (rules.DnsRules.Count > 0)
+                    dnsRules.AddRange(fakeIp ? rules.CustomDnsRules : rules.DnsRules);
 
                 // ── Catch-all: DNS dependency follows traffic dependency ─────────────────────────────
                 if (config.EnableDirect && config.SplitTunnelMode == "INCLUSIVE")
@@ -939,6 +959,7 @@ namespace CrimsonX.Services
                     experimental = BuildExperimental(clashController, clashSecret, fakeIp)
                 };
                 var document = JObject.FromObject(sbConfig);
+                if (config.IsDummyRuntime) UseSystemDnsForDummy(document);
                 if (exitChained)
                 {
                     ExitNodeChain.PlaceInto(document, exitHops, exitPlane);

@@ -706,6 +706,18 @@ namespace CrimsonX.Services
             }
         }
 
+        internal static string LocalIpFor(string group, string tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return "";
+            lock (Sync)
+            {
+                var state = State(group);
+                if (!IsRunningLocked(state) || string.IsNullOrWhiteSpace(state.Dir)) return "";
+                ReadStatus(state, Path.Combine(state.Dir, "status.json"));
+                return state.LocalIps.TryGetValue(tag, out string found) ? found : "";
+            }
+        }
+
         private sealed class StatusEntry
         {
             public string Tag = "";

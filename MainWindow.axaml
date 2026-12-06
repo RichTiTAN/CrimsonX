@@ -419,25 +419,6 @@
                                                       <TextBlock x:Name="lblDownloadSpeed" Text="0 KB/s" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Classes="portHoverText"/>
                                                   </StackPanel>
                                               </Button>
-                                              <Button x:Name="cellSparkDn" Classes="graphHover sparkCell" Background="Transparent" BorderThickness="0" Padding="0,2" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4" Width="0" IsVisible="False">
-                                                  <Grid Width="51" Height="30" ClipToBounds="True">
-                                                      <Grid.OpacityMask>
-                                                          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                                                              <GradientStop Color="#00000000" Offset="0"/>
-                                                              <GradientStop Color="#FFFFFFFF" Offset="0.15"/>
-                                                              <GradientStop Color="#FFFFFFFF" Offset="0.85"/>
-                                                              <GradientStop Color="#00000000" Offset="1"/>
-                                                          </LinearGradientBrush>
-                                                      </Grid.OpacityMask>
-                                                      <Canvas x:Name="graphDnCanvas" Width="51" Height="30" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                          <Canvas.RenderTransform>
-                                                              <TranslateTransform X="0"/>
-                                                          </Canvas.RenderTransform>
-                                                          <Path x:Name="graphDownloadFill" Fill="#2A8B949E"/>
-                                                          <Path x:Name="graphDownload" Stroke="#A0AEC0" StrokeThickness="2" StrokeJoin="Round"/>
-                                                      </Canvas>
-                                                  </Grid>
-                                              </Button>
                                               <Button Classes="graphHover" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
                                                   <StackPanel>
                                                       <Panel>
@@ -447,25 +428,46 @@
                                                       <TextBlock x:Name="lblUploadSpeed" Text="0 KB/s" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Classes="portHoverText"/>
                                                   </StackPanel>
                                               </Button>
-                                              <Button x:Name="cellSparkUp" Classes="graphHover sparkCell" Background="Transparent" BorderThickness="0" Padding="0,2" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4" Width="0" IsVisible="False">
-                                                  <Grid Width="51" Height="30" ClipToBounds="True">
-                                                      <Grid.OpacityMask>
-                                                          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                                                              <GradientStop Color="#00000000" Offset="0"/>
-                                                              <GradientStop Color="#FFFFFFFF" Offset="0.15"/>
-                                                              <GradientStop Color="#FFFFFFFF" Offset="0.85"/>
-                                                              <GradientStop Color="#00000000" Offset="1"/>
-                                                          </LinearGradientBrush>
-                                                      </Grid.OpacityMask>
-                                                      <Canvas x:Name="graphUpCanvas" Width="51" Height="30" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                          <Canvas.RenderTransform>
-                                                              <TranslateTransform X="0"/>
-                                                          </Canvas.RenderTransform>
-                                                          <Path x:Name="graphUploadFill" Fill="#1A718096"/>
-                                                          <Path x:Name="graphUpload" Stroke="#718096" StrokeThickness="1"/>
-                                                      </Canvas>
-                                                  </Grid>
-                                              </Button>
+                                              <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
+                                                  <Button x:Name="cellSparkUp" Classes="graphHover sparkCell" Background="Transparent" BorderThickness="0" Padding="0,2" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4" Width="0" IsVisible="False">
+                                                      <Grid Width="51" Height="30" ClipToBounds="True">
+                                                          <Grid.OpacityMask>
+                                                              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                                                  <GradientStop Color="#00000000" Offset="0"/>
+                                                                  <GradientStop Color="#FFFFFFFF" Offset="0.15"/>
+                                                                  <GradientStop Color="#FFFFFFFF" Offset="0.85"/>
+                                                                  <GradientStop Color="#00000000" Offset="1"/>
+                                                              </LinearGradientBrush>
+                                                          </Grid.OpacityMask>
+                                                          <Canvas x:Name="graphUpCanvas" Width="51" Height="30" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                              <Canvas.RenderTransform>
+                                                                  <TranslateTransform X="0"/>
+                                                              </Canvas.RenderTransform>
+                                                              <Path x:Name="graphUploadFill" Fill="#1A718096"/>
+                                                              <Path x:Name="graphUpload" Stroke="#718096" StrokeThickness="1"/>
+                                                          </Canvas>
+                                                      </Grid>
+                                                  </Button>
+                                                  <Button x:Name="cellSparkDn" Classes="graphHover sparkCell" Background="Transparent" BorderThickness="0" Padding="0,2" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4" Width="0" IsVisible="False">
+                                                      <Grid Width="51" Height="30" ClipToBounds="True">
+                                                          <Grid.OpacityMask>
+                                                              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                                                  <GradientStop Color="#00000000" Offset="0"/>
+                                                                  <GradientStop Color="#FFFFFFFF" Offset="0.15"/>
+                                                                  <GradientStop Color="#FFFFFFFF" Offset="0.85"/>
+                                                                  <GradientStop Color="#00000000" Offset="1"/>
+                                                              </LinearGradientBrush>
+                                                          </Grid.OpacityMask>
+                                                          <Canvas x:Name="graphDnCanvas" Width="51" Height="30" ClipToBounds="False" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                              <Canvas.RenderTransform>
+                                                                  <TranslateTransform X="0"/>
+                                                              </Canvas.RenderTransform>
+                                                              <Path x:Name="graphDownloadFill" Fill="#2A8B949E"/>
+                                                              <Path x:Name="graphDownload" Stroke="#A0AEC0" StrokeThickness="2" StrokeJoin="Round"/>
+                                                          </Canvas>
+                                                      </Grid>
+                                                  </Button>
+                                              </Grid>
                                               <Button Classes="graphHover" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
                                                   <StackPanel>
                                                       <TextBlock x:Name="lblTotalLabel" Text="TOTAL" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Margin="0,0,0,3"/>

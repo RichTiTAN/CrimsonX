@@ -13,6 +13,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using System;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace CrimsonX.Controls
 {
@@ -21,8 +23,13 @@ namespace CrimsonX.Controls
         public static AnimatedBackground? Instance { get; private set; }
         internal static void ClearInstance() => Instance = null;
 
-        private int _dotPixelWidth = 2560;
-        private int _dotPixelHeight = 1440;
+        private const int DotWidth = 690;
+        private const int DotHeight = 550;
+        private const int DotSpacing = 22;
+        private const int LegacyRngWidth = 2560;
+        private int _dotPixelWidth = DotWidth;
+        private int _dotPixelHeight = DotHeight;
+        private int _dotGeneration;
         private DispatcherTimer? _dotResizeTimer;
 
                         private DispatcherTimer? _bgTimer;
@@ -30,8 +37,8 @@ namespace CrimsonX.Controls
         private bool _isDisabled = false;
         private bool _isWindowFocused = true;
 
-        private const double HomeTabFps  = 24.0;
-        private const double OtherTabFps = 20.0;
+        private const double HomeTabFps  = 18.0;
+        private const double OtherTabFps = 18.0;
         private double _glowFps = HomeTabFps;
 
     // ── Glow State Control (Pause / Disable / Focus) ──
@@ -63,7 +70,7 @@ namespace CrimsonX.Controls
                 private void EvaluateTimer()
         {
             if (_bgTimer == null) return;
-            bool shouldRun = !_isDisabled && !_isPaused && _isWindowFocused;
+            bool shouldRun = !_isDisabled && !_isPaused && _isWindowFocused && this.IsEffectivelyVisible;
             if (shouldRun && !_bgTimer.IsEnabled)
             {
                 if (_pauseStartTime.HasValue)
@@ -85,20 +92,22 @@ namespace CrimsonX.Controls
 
         private TranslateTransform? _b1Trans, _b2Trans, _b3Trans;
         private ScaleTransform?    _e1Scale, _e2Scale, _e3Scale;
-        private Ellipse?           _e1, _e2, _e3;
-        private GradientStop?      _gs1Center, _gs1Edge;
-        private GradientStop?      _gs2Center, _gs2Edge;
-        private GradientStop?      _gs3Center, _gs3Edge;
+        private Image?             _e1, _e2, _e3;
+        private Color _glow1Color = Color.Parse("#2B6CB0");
+        private Color _glow2Color = Color.Parse("#805AD5");
+        private Color _glow3Color = Color.Parse("#E53E3E");
 
-        private const double D1 = 20.0;
+        private const double GlowDurationScale = 1.1;
+
+        private const double D1 = 20.0 * GlowDurationScale;
         private static readonly (double x, double y)[] BKf1 = { (-150, 10), (50, -120), (-60, 120) };
         private static readonly (double sx, double sy, double op)[] EKf1 = { (1.4, 0.7, 0.6), (0.8, 1.2, 0.9), (1.2, 0.9, 0.7) };
 
-        private const double D2 = 25.0;
+        private const double D2 = 25.0 * GlowDurationScale;
         private static readonly (double x, double y)[] BKf2 = { (20, -150), (-120, 80), (140, -40) };
         private static readonly (double sx, double sy, double op)[] EKf2 = { (0.7, 1.4, 0.7), (1.3, 0.8, 1.0), (0.9, 1.1, 0.6) };
 
-        private const double D3 = 18.0;
+        private const double D3 = 18.0 * GlowDurationScale;
         private static readonly (double x, double y)[] BKf3 = { (150, 60), (-80, 130), (40, -130) };
         private static readonly (double sx, double sy, double op)[] EKf3 = { (1.3, 0.8, 0.6), (0.8, 1.3, 0.8), (1.2, 0.9, 0.7) };
 
@@ -106,14 +115,12 @@ namespace CrimsonX.Controls
         {
             Instance = this;
             InitializeComponent();
-            GenerateDotMatrixOverlay(2560, 1440);
+            GenerateDotMatrixOverlay(DotWidth, DotHeight);
             this.SizeChanged += DotOverlay_SizeChanged;
-            _e1 = this.FindControl<Ellipse>("e1");
-            _e2 = this.FindControl<Ellipse>("e2");
-            _e3 = this.FindControl<Ellipse>("e3");
-            ResolveGradientStops(_e1, out _gs1Center, out _gs1Edge);
-            ResolveGradientStops(_e2, out _gs2Center, out _gs2Edge);
-            ResolveGradientStops(_e3, out _gs3Center, out _gs3Edge);
+            _e1 = this.FindControl<Image>("e1");
+            _e2 = this.FindControl<Image>("e2");
+            _e3 = this.FindControl<Image>("e3");
+            ApplyGlowBitmaps();
         }
 
         protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
@@ -130,6 +137,12 @@ namespace CrimsonX.Controls
             if (_e3?.RenderTransform is ScaleTransform st3) _e3Scale = st3;
             _startTime = DateTime.UtcNow;
             _pauseStartTime = DateTime.UtcNow;
+            if (_bgTimer != null)
+            {
+                _bgTimer.Stop();
+                _bgTimer.Tick -= BgTimer_Tick;
+                _bgTimer = null;
+            }
             _bgTimer = new DispatcherTimer { Interval = IntervalFor(_glowFps) };
             _bgTimer.Tick += BgTimer_Tick;
                         EvaluateTimer();
@@ -141,16 +154,56 @@ namespace CrimsonX.Controls
             _bgTimer?.Stop();
             _bgTimer = null;
             _dotResizeTimer?.Stop();
+            _dotGeneration++;
         }
 
-        private static void ResolveGradientStops(Ellipse? ellipse, out GradientStop? center, out GradientStop? edge)
+        private void ApplyGlowBitmaps()
         {
-            center = edge = null;
-            if (ellipse?.Fill is RadialGradientBrush rgb && rgb.GradientStops.Count >= 2)
+            SetGlowBitmap(_e1, _glow1Color);
+            SetGlowBitmap(_e2, _glow2Color);
+            SetGlowBitmap(_e3, _glow3Color);
+        }
+
+        private static void SetGlowBitmap(Image? image, Color color)
+        {
+            if (image == null) return;
+            image.Source = BuildGlowBitmap(color);
+        }
+
+        private static WriteableBitmap BuildGlowBitmap(Color color)
+        {
+            const int size = 512;
+            var bitmap = new WriteableBitmap(
+                new Avalonia.PixelSize(size, size),
+                new Avalonia.Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Premul);
+            var pixels = new byte[size * size * 4];
+            double radius = size / 2.0;
+            for (int y = 0; y < size; y++)
             {
-                center = rgb.GradientStops[0];
-                edge   = rgb.GradientStops[1];
+                double dy = y + 0.5 - radius;
+                for (int x = 0; x < size; x++)
+                {
+                    double dx = x + 0.5 - radius;
+                    double distance = Math.Sqrt(dx * dx + dy * dy) / radius;
+                    if (distance >= 1.0) continue;
+                    int alpha = (int)Math.Round((1.0 - distance) * color.A);
+                    if (alpha <= 0) continue;
+                    int offset = (y * size + x) * 4;
+                    pixels[offset] = (byte)(color.B * alpha / 255);
+                    pixels[offset + 1] = (byte)(color.G * alpha / 255);
+                    pixels[offset + 2] = (byte)(color.R * alpha / 255);
+                    pixels[offset + 3] = (byte)alpha;
+                }
             }
+            using (var framebuffer = bitmap.Lock())
+            {
+                int stride = size * 4;
+                for (int y = 0; y < size; y++)
+                    Marshal.Copy(pixels, y * stride, IntPtr.Add(framebuffer.Address, y * framebuffer.RowBytes), stride);
+            }
+            return bitmap;
         }
 
     // ── Glow Blob Animation ──
@@ -167,7 +220,7 @@ namespace CrimsonX.Controls
         }
 
         private static void ApplyBlob(
-            TranslateTransform trans, ScaleTransform scale, Ellipse ellipse,
+            TranslateTransform trans, ScaleTransform scale, Image ellipse,
             double elapsed, double duration,
             (double x, double y)[] bKf,
             (double sx, double sy, double op)[] eKf)
@@ -206,12 +259,10 @@ namespace CrimsonX.Controls
 
         public void UpdateTheme(Color c1, Color c2, Color c3)
         {
-            if (_gs1Center != null) _gs1Center.Color = c1;
-            if (_gs1Edge   != null) _gs1Edge.Color   = Color.FromArgb(0, c1.R, c1.G, c1.B);
-            if (_gs2Center != null) _gs2Center.Color = c2;
-            if (_gs2Edge   != null) _gs2Edge.Color   = Color.FromArgb(0, c2.R, c2.G, c2.B);
-            if (_gs3Center != null) _gs3Center.Color = c3;
-            if (_gs3Edge   != null) _gs3Edge.Color   = Color.FromArgb(0, c3.R, c3.G, c3.B);
+            _glow1Color = c1;
+            _glow2Color = c2;
+            _glow3Color = c3;
+            ApplyGlowBitmaps();
         }
 
     // ── Dot-Matrix Background Overlay ──
@@ -242,49 +293,61 @@ namespace CrimsonX.Controls
 
         private void GenerateDotMatrixOverlay(int width, int height)
         {
-            var bitmap = new WriteableBitmap(
-                new Avalonia.PixelSize(width, height),
-                new Avalonia.Vector(96, 96),
-                PixelFormat.Bgra8888,
-                AlphaFormat.Premul);
-            using (var fb = bitmap.Lock())
+            int generation = ++_dotGeneration;
+            _ = Task.Run(() =>
             {
-                int    stride = fb.RowBytes;
-                IntPtr ptr    = fb.Address;
-                unsafe
+                var pixels = BuildDotPixels(width, height);
+                Dispatcher.UIThread.Post(() =>
                 {
-                    byte* pStart = (byte*)ptr;
-                    for (int i = 0; i < height * stride; i++) pStart[i] = 0;
-                }
-                var rnd        = new Random();
-                int dotSpacing = 22;
-                unsafe
-                {
-                    for (int y = 0; y < height; y += dotSpacing)
+                    if (generation != _dotGeneration) return;
+                    var bitmap = new WriteableBitmap(
+                        new Avalonia.PixelSize(width, height),
+                        new Avalonia.Vector(96, 96),
+                        PixelFormat.Bgra8888,
+                        AlphaFormat.Premul);
+                    using (var fb = bitmap.Lock())
                     {
-                        for (int x = 0; x < width; x += dotSpacing)
+                        int stride = width * 4;
+                        for (int y = 0; y < height; y++)
                         {
-                            if (rnd.NextDouble() < 0.20) continue;
-                            byte alphaByte = (byte)((0.1 + rnd.NextDouble() * 0.5) * 255);
-                            for (int dy = 0; dy < 3; dy++)
-                            {
-                                if (y + dy >= height) continue;
-                                byte* row = (byte*)ptr + ((y + dy) * stride);
-                                for (int dx = 0; dx < 3; dx++)
-                                {
-                                    if (x + dx >= width) continue;
-                                    int offset = (x + dx) * 4;
-                                    row[offset + 0] = 0;
-                                    row[offset + 1] = 0;
-                                    row[offset + 2] = 0;
-                                    row[offset + 3] = alphaByte;
-                                }
-                            }
+                            Marshal.Copy(pixels, y * stride, IntPtr.Add(fb.Address, y * fb.RowBytes), stride);
+                        }
+                    }
+                    imgDotOverlay.Source = bitmap;
+                });
+            });
+        }
+
+        private static byte[] BuildDotPixels(int width, int height)
+        {
+            var pixels = new byte[width * height * 4];
+            var rnd = new Random();
+            for (int y = 0; y < height; y += DotSpacing)
+            {
+                for (int x = 0; x < LegacyRngWidth; x += DotSpacing)
+                {
+                    if (rnd.NextDouble() < 0.20) continue;
+                    byte alphaByte = (byte)((0.1 + rnd.NextDouble() * 0.5) * 255);
+                    if (x + 2 >= width) continue;
+                    for (int dy = 0; dy < 3; dy++)
+                    {
+                        int py = y + dy;
+                        if (py >= height) continue;
+                        int row = py * width * 4;
+                        for (int dx = 0; dx < 3; dx++)
+                        {
+                            int px = x + dx;
+                            if (px >= width) continue;
+                            int offset = row + px * 4;
+                            pixels[offset + 0] = 0;
+                            pixels[offset + 1] = 0;
+                            pixels[offset + 2] = 0;
+                            pixels[offset + 3] = alphaByte;
                         }
                     }
                 }
             }
-            imgDotOverlay.Source = bitmap;
+            return pixels;
         }
     }
 }

@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -98,7 +99,7 @@ namespace CrimsonX.Pages
     }
     public partial class UdpScannerPage : UserControl
     {
-        private readonly List<UdpScanItem> _items = new List<UdpScanItem>();
+        private readonly ObservableCollection<UdpScanItem> _items = new();
         private readonly HashSet<string> _seen = new HashSet<string>();
         private CancellationTokenSource _lifetimeCts = new CancellationTokenSource();
         private CancellationTokenSource? _scanCts;
@@ -123,6 +124,8 @@ namespace CrimsonX.Pages
         public UdpScannerPage()
         {
             InitializeComponent();
+            var results = this.FindControl<ItemsControl>("lstResults");
+            if (results != null) results.ItemsSource = _items;
             LoadOptions();
             ApplyLanguage();
             HookLayoutUpdates();
@@ -331,7 +334,8 @@ namespace CrimsonX.Pages
         private void RefreshResults()
         {
             var list = this.FindControl<ItemsControl>("lstResults");
-            if (list != null) list.ItemsSource = new List<UdpScanItem>(_items);
+            if (list != null && !ReferenceEquals(list.ItemsSource, _items))
+                list.ItemsSource = _items;
             var empty = this.FindControl<StackPanel>("pnlEmpty");
             if (empty != null)
             {

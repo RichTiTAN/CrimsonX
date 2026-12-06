@@ -7,10 +7,13 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -20,9 +23,9 @@ namespace CrimsonX.Services
 {
     public static class UpdateService
     {
-        public const string AppVersion = "3.3.5";
+        public const string AppVersion = "3.3.6";
         
-        private static HttpClient BuildClient(TimeSpan timeout, bool throughApp)
+        private static HttpClient BuildClient(TimeSpan timeout, bool throughApp, string sourceAddress = "")
         {
             var handler = new System.Net.Http.SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(8) };
             if (throughApp)
@@ -33,6 +36,24 @@ namespace CrimsonX.Services
             else
             {
                 handler.UseProxy = false;
+                if (IPAddress.TryParse((sourceAddress ?? "").Trim(), out var source))
+                {
+                    handler.ConnectCallback = async (context, token) =>
+                    {
+                        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                        try
+                        {
+                            socket.Bind(new IPEndPoint(source, 0));
+                            await socket.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
+                            return new NetworkStream(socket, true);
+                        }
+                        catch
+                        {
+                            socket.Dispose();
+                            throw;
+                        }
+                    };
+                }
             }
             return new HttpClient(handler) { Timeout = timeout };
         }
@@ -66,11 +87,17 @@ namespace CrimsonX.Services
                 && remote > local;
         }
 
-        public static async Task<(string? remoteVer, string? remoteMin)> CheckForUpdatesAsync(CancellationToken token = default, bool engineRunning = false, string? mode = null)
+        private static string SelectedSourceAddress()
         {
-            bool throughApp = await UseAppProxyAsync(engineRunning, mode).ConfigureAwait(false);
-            using var client = BuildClient(TimeSpan.FromSeconds(15), throughApp);
-            var url = $"https://raw.githubusercontent.com/RichTiTAN/CrimsonX/main/version.json?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+            var config = MainWindow.Instance?.Config;
+            if (config == null) return "";
+            var binding = AdapterBindings.ResolveSelected(config);
+            string source = AdapterBindings.SourceFor(binding, EndpointFamily.Ipv4);
+            return source.Length > 0 && AdapterBindings.IsAddressAvailable(source) ? source : "";
+        }
+
+        private static async Task<(string? remoteVer, string? remoteMin)> ReadVersionAsync(HttpClient client, string url, CancellationToken token)
+        {
             var response = await client.GetAsync(url, token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var raw = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
@@ -84,11 +111,76 @@ namespace CrimsonX.Services
             return (null, null);
         }
 
+        private static bool IsTransportFailure(Exception ex)
+            => ex is HttpRequestException || ex is OperationCanceledException || ex is SocketException;
+
+        private static HttpClient BuildDnsFailoverClient(TimeSpan timeout, IReadOnlyList<string> addresses, string sourceAddress)
+        {
+            var handler = new System.Net.Http.SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(8), UseProxy = false };
+            IPAddress.TryParse((sourceAddress ?? "").Trim(), out var source);
+            handler.ConnectCallback = async (context, token) =>
+            {
+                Exception? last = null;
+                foreach (string answer in addresses)
+                {
+                    if (!IPAddress.TryParse(answer, out var address)) continue;
+                    var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        if (source != null) socket.Bind(new IPEndPoint(source, 0));
+                        await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token).ConfigureAwait(false);
+                        return new NetworkStream(socket, true);
+                    }
+                    catch (Exception ex)
+                    {
+                        last = ex;
+                        socket.Dispose();
+                    }
+                }
+                throw last ?? new HttpRequestException("The update host could not be reached through the resolved addresses.");
+            };
+            return new HttpClient(handler) { Timeout = timeout };
+        }
+
+        public static async Task<(string? remoteVer, string? remoteMin)> CheckForUpdatesAsync(CancellationToken token = default, bool engineRunning = false, string? mode = null)
+        {
+            bool throughApp = await UseAppProxyAsync(engineRunning, mode).ConfigureAwait(false);
+            string sourceAddress = throughApp ? "" : SelectedSourceAddress();
+            using var client = BuildClient(TimeSpan.FromSeconds(15), throughApp, sourceAddress);
+            var url = $"https://raw.githubusercontent.com/RichTiTAN/CrimsonX/main/version.json?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+            try
+            {
+                return await ReadVersionAsync(client, url, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!throughApp && !token.IsCancellationRequested && IsTransportFailure(ex))
+            {
+                string host = new Uri(url).Host;
+                SimpleLogger.Log($"[Update] the check did not answer ({ex.Message}); retrying through DNS and DoH.");
+                IReadOnlyList<string> addresses = Array.Empty<string>();
+                try
+                {
+                    var resolved = await Task.Run(() => TunnelResolver.ResolveDetailed(host, sourceAddress), token)
+                        .WaitAsync(TimeSpan.FromSeconds(12), token).ConfigureAwait(false);
+                    addresses = resolved.Addresses;
+                    if (addresses.Count > 0)
+                        SimpleLogger.Log($"[Update] {host} -> {string.Join(", ", addresses)} via {resolved.Layer}");
+                }
+                catch (Exception resolveError) when (!token.IsCancellationRequested)
+                {
+                    SimpleLogger.Log($"[Update] the DNS/DoH fallback could not resolve {host}: {resolveError.Message}");
+                }
+                if (addresses.Count == 0) throw;
+                using var fallback = BuildDnsFailoverClient(TimeSpan.FromSeconds(15), addresses, sourceAddress);
+                return await ReadVersionAsync(fallback, url, token).ConfigureAwait(false);
+            }
+        }
+
         public static async Task DownloadAndInstallUpdateAsync(string remoteVersion, string baseDir, Action<string> progressCallback, CancellationToken token, Action<int>? percentCallback = null, bool engineRunning = false, string? mode = null)
         {
             bool throughApp = await UseAppProxyAsync(engineRunning, mode).ConfigureAwait(false);
-            using var headClient = BuildClient(TimeSpan.FromSeconds(15), throughApp);
-            using var fileClient = BuildClient(Timeout.InfiniteTimeSpan, throughApp);
+            string sourceAddress = throughApp ? "" : SelectedSourceAddress();
+            using var headClient = BuildClient(TimeSpan.FromSeconds(15), throughApp, sourceAddress);
+            using var fileClient = BuildClient(Timeout.InfiniteTimeSpan, throughApp, sourceAddress);
             var zipUrl = "https://github.com/RichTiTAN/CrimsonX/releases/latest/download/CrimsonX.zip";
             string version = VersionToken(remoteVersion);
             var zipPath = Path.Combine(baseDir, $"update_temp_{version}.zip");

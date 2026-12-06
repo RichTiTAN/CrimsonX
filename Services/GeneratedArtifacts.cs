@@ -16,6 +16,7 @@ namespace CrimsonX.Services
         private static readonly string[] Files =
         {
             @"Data\Xray\config.json",
+            @"Data\Xray\dummy_server.json",
             @"Data\Xray\temp_outbounds.json",
             @"Data\Xray\access.log",
             @"Data\Xray\error.log",
@@ -38,6 +39,8 @@ namespace CrimsonX.Services
         private static readonly string[] StartupOnlyFiles =
         {
             "updater.bat",
+            @"Data\awg\amnezia-box.exe.orig",
+            "LICENSE.txt",
             @"Data\xray\LICENSE",
             @"Data\sing_box\LICENSE",
             @"Data\awg\LICENSE",

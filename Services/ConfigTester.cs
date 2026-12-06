@@ -101,12 +101,62 @@ namespace CrimsonX.Services
         public long MinPingMs { get; set; } = long.MaxValue;
         public long MaxPingMs { get; set; }
 
+        public double JitterMs { get; private set; }
+        public int MaxLossBurst { get; private set; }
+        public int LargeSent { get; set; }
+        public int LargeOk { get; set; }
+        public int EndpointsAnswered { get; set; }
+
+        private long _lastRttMs = -1;
+        private int _lossBurst;
+        private readonly List<long> _rtts = new List<long>();
+
         public bool HasSamples => Sent > 0;
         public bool AnySuccess => Ok > 0;
         public double SuccessRate => Sent > 0 ? (double)Ok / Sent : 0;
         public double LossPercent => Sent > 0 ? 100.0 * (Sent - Ok) / Sent : 0;
         public long AvgPingMs => Ok > 0 ? TotalPingMs / Ok : 0;
         public long MinPingOrZero => Ok > 0 ? MinPingMs : 0;
+
+        public void AddSample(bool ok, long rttMs)
+        {
+            Sent++;
+            if (!ok)
+            {
+                _lossBurst++;
+                if (_lossBurst > MaxLossBurst) MaxLossBurst = _lossBurst;
+                return;
+            }
+            _lossBurst = 0;
+            Ok++;
+            TotalPingMs += rttMs;
+            if (rttMs < MinPingMs) MinPingMs = rttMs;
+            if (rttMs > MaxPingMs) MaxPingMs = rttMs;
+            _rtts.Add(rttMs);
+            if (_lastRttMs >= 0)
+            {
+                double delta = Math.Abs(rttMs - _lastRttMs);
+                JitterMs += (delta - JitterMs) / 16.0;
+            }
+            _lastRttMs = rttMs;
+        }
+
+        public void AddLarge(bool ok)
+        {
+            LargeSent++;
+            if (ok) LargeOk++;
+        }
+
+        public long PercentilePingMs(int percent)
+        {
+            if (_rtts.Count == 0) return 0;
+            var sorted = new List<long>(_rtts);
+            sorted.Sort();
+            int index = (int)Math.Ceiling(sorted.Count * (percent / 100.0)) - 1;
+            if (index < 0) index = 0;
+            if (index >= sorted.Count) index = sorted.Count - 1;
+            return sorted[index];
+        }
     }
 
     public class SpeedStabilityResult
@@ -205,6 +255,47 @@ namespace CrimsonX.Services
             catch { }
             return "74.125.250.129";
         });
+        private const int StunAltPort = 3478;
+        private static readonly Lazy<string> StunAltServerIp = new Lazy<string>(() =>
+        {
+            try
+            {
+                foreach (var addr in Dns.GetHostAddresses("stun.cloudflare.com"))
+                    if (addr.AddressFamily == AddressFamily.InterNetwork) return addr.ToString();
+            }
+            catch { }
+            return "";
+        });
+        private static readonly object StunAltSync = new object();
+        private static Task<bool> _stunAltUsable;
+
+        private static Task<bool> StunAltUsableAsync()
+        {
+            lock (StunAltSync) return _stunAltUsable ??= ProbeStunAltDirectAsync();
+        }
+
+        private static async Task<bool> ProbeStunAltDirectAsync()
+        {
+            if (string.IsNullOrWhiteSpace(StunAltServerIp.Value)) return false;
+            try
+            {
+                using var udp = new UdpClient();
+                udp.Connect(IPAddress.Parse(StunAltServerIp.Value), StunAltPort);
+                var request = BuildStunRequest(out byte[] transactionId);
+                using var cts = new CancellationTokenSource(1500);
+                await udp.SendAsync(request.AsMemory(), cts.Token).ConfigureAwait(false);
+                var reply = await udp.ReceiveAsync(cts.Token).ConfigureAwait(false);
+                bool ok = IsStunResponse(reply.Buffer!, transactionId);
+                if (!ok) SimpleLogger.LogFirst("stun-alt", "[UdpFlow] The second STUN endpoint answered with something unexpected; the flow stays on one endpoint.");
+                return ok;
+            }
+            catch
+            {
+                SimpleLogger.Log($"[UdpFlow] {StunAltServerIp.Value}:{StunAltPort} is not reachable from this network; the flow stays on one endpoint.");
+                return false;
+            }
+        }
+
         private const int GeoTimeoutMs = 6000;
         private static readonly string[] GeoEndpoints =
         {
@@ -1204,18 +1295,30 @@ namespace CrimsonX.Services
         }
 
         internal static byte[] BuildStunRequest(out byte[] transactionId)
+            => BuildStunRequest(out transactionId, 0);
+
+        internal static byte[] BuildStunRequest(out byte[] transactionId, int paddingBytes)
         {
             transactionId = System.Security.Cryptography.RandomNumberGenerator.GetBytes(12);
-            var request = new byte[20];
+            int pad = paddingBytes > 0 ? (paddingBytes + 3) & ~3 : 0;
+            var request = new byte[20 + (pad > 0 ? 4 + pad : 0)];
             request[0] = 0x00;
             request[1] = 0x01;
-            request[2] = 0x00;
-            request[3] = 0x00;
+            int length = request.Length - 20;
+            request[2] = (byte)(length >> 8);
+            request[3] = (byte)(length & 0xFF);
             request[4] = 0x21;
             request[5] = 0x12;
             request[6] = 0xA4;
             request[7] = 0x42;
             Array.Copy(transactionId, 0, request, 8, 12);
+            if (pad > 0)
+            {
+                request[20] = 0x80;
+                request[21] = 0x2F;
+                request[22] = (byte)(pad >> 8);
+                request[23] = (byte)(pad & 0xFF);
+            }
             return request;
         }
 
@@ -1240,6 +1343,9 @@ namespace CrimsonX.Services
             public string CfgPath { get; set; } = "";
             public int HttpPort { get; set; }
             public int UdpPort { get; set; }
+            public int UdpPortAlt { get; set; }
+
+            public bool HasAlt => UdpPortAlt > 0;
 
             public void Dispose()
             {
@@ -1310,13 +1416,18 @@ namespace CrimsonX.Services
         }
 
         private static void LogBindNotice(string message) => SimpleLogger.LogFirst($"bind|{message}", message);
-        private static async Task<UdpTestSession> StartUdpTestSessionAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool stun = false, WarpEndpoint? warp = null, bool useConfiguredAdapter = true)
+        private static async Task<UdpTestSession> StartUdpTestSessionAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, string? sendThroughIp = null, bool stun = false, WarpEndpoint? warp = null, bool useConfiguredAdapter = true, bool altUdp = false)
         {
             var session = new UdpTestSession
             {
                 HttpPort = GetFreePort(),
                 UdpPort = GetFreeUdpPort()
             };
+            if (stun && altUdp && await StunAltUsableAsync().ConfigureAwait(false))
+            {
+                session.UdpPortAlt = GetFreeUdpPort();
+                while (session.UdpPortAlt == session.UdpPort) session.UdpPortAlt = GetFreeUdpPort();
+            }
             session.CfgPath = Path.Combine(cfg.XrayDir, $"test_{Guid.NewGuid().ToString("N")}.json");
             Process testProc = null;
             try
@@ -1384,6 +1495,24 @@ namespace CrimsonX.Services
                         }
                     }
                 };
+                if (session.HasAlt)
+                {
+                    ((JArray)fullConfig["inbounds"]).Add(new JObject
+                    {
+                        ["port"] = session.UdpPortAlt,
+                        ["listen"] = "127.0.0.1",
+                        ["protocol"] = "dokodemo-door",
+                        ["tag"] = "udp-alt",
+                        ["settings"] = new JObject
+                        {
+                            ["address"] = StunAltServerIp.Value,
+                            ["port"] = StunAltPort,
+                            ["network"] = "udp"
+                        }
+                    });
+                    ((JArray)((JObject)fullConfig["routing"])["rules"]).Add(
+                        new JObject { ["type"] = "field", ["inboundTag"] = new JArray("udp-alt"), ["outboundTag"] = "proxy" });
+                }
                 File.WriteAllText(session.CfgPath, fullConfig.ToString());
                 testProc = new Process();
                 testProc.StartInfo.FileName = Path.Combine(cfg.XrayDir, "xray.exe");
@@ -1921,23 +2050,136 @@ namespace CrimsonX.Services
             catch { }
         }
 
-        public static Task<UdpStabilityResult> TestUdpStabilityAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, int durationMs = StabilityDurationMs, int intervalMs = StabilityIntervalMs, Action<bool, long>? onSample = null, string? sendThroughIp = null, bool stun = false)
-            => TestRelayStabilityAsync(outboundJsonStr, cfg, ct, durationMs, intervalMs, onSample, sendThroughIp, stun, tcp: false);
+        public static Task<UdpStabilityResult> TestUdpStabilityAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, int durationMs = StabilityDurationMs, int intervalMs = StabilityIntervalMs, Action<bool, long>? onSample = null, string? sendThroughIp = null, bool stun = false, bool gameLike = false)
+            => TestRelayStabilityAsync(outboundJsonStr, cfg, ct, durationMs, intervalMs, onSample, sendThroughIp, stun, tcp: false, gameLike: gameLike);
 
-        public static Task<UdpStabilityResult> TestTcpStabilityAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, int durationMs = StabilityDurationMs, int intervalMs = StabilityIntervalMs, Action<bool, long>? onSample = null, string? sendThroughIp = null, bool stun = false)
-            => TestRelayStabilityAsync(outboundJsonStr, cfg, ct, durationMs, intervalMs, onSample, sendThroughIp, stun, tcp: true);
+        public static Task<UdpStabilityResult> TestTcpStabilityAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, int durationMs = StabilityDurationMs, int intervalMs = StabilityIntervalMs, Action<bool, long>? onSample = null, string? sendThroughIp = null, bool stun = false, bool gameLike = false)
+            => TestRelayStabilityAsync(outboundJsonStr, cfg, ct, durationMs, intervalMs, onSample, sendThroughIp, stun, tcp: true, gameLike: gameLike);
 
-        private static async Task<UdpStabilityResult> TestRelayStabilityAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, int durationMs, int intervalMs, Action<bool, long>? onSample, string? sendThroughIp, bool stun, bool tcp)
+        private const int FlowWindowSize = 3;
+        private const int FlowLargeBytes = 1200;
+        private const int FlowLargeWindowMs = 2000;
+        private const int FlowTimeoutMs = 1500;
+
+        private sealed class OutstandingProbe
+        {
+            public int Endpoint;
+            public long SentAt;
+            public bool Large;
+        }
+
+        private static long ElapsedMs(long sentAt)
+            => (long)((Stopwatch.GetTimestamp() - sentAt) * 1000.0 / Stopwatch.Frequency);
+
+        private static ulong TransactionKey(byte[] buffer, int offset)
+        {
+            if (buffer == null || buffer.Length < offset + 8) return 0;
+            ulong key = 0;
+            for (int i = offset; i < offset + 8; i++) key = (key << 8) | buffer[i];
+            return key;
+        }
+
+        private static async Task RunUdpFlowAsync(UdpTestSession session, UdpStabilityResult result,
+            int durationMs, int intervalMs, Action<bool, long>? onSample, CancellationToken ct)
+        {
+            var ports = new List<int> { session.UdpPort };
+            if (session.HasAlt) ports.Add(session.UdpPortAlt);
+            var sockets = new UdpClient[ports.Count];
+            var outstanding = new Dictionary<ulong, OutstandingProbe>();
+            var answered = new bool[ports.Count];
+            int gap = Math.Max(20, intervalMs);
+            try
+            {
+                for (int i = 0; i < ports.Count; i++)
+                {
+                    sockets[i] = new UdpClient();
+                    sockets[i].Connect(IPAddress.Loopback, ports[i]);
+                }
+                var clock = Stopwatch.StartNew();
+                long nextSendMs = 0;
+                int turn = 0;
+                while (clock.ElapsedMilliseconds < durationMs)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    long now = clock.ElapsedMilliseconds;
+                    bool large = durationMs - now <= FlowLargeWindowMs;
+                    if (now >= nextSendMs && outstanding.Count < FlowWindowSize)
+                    {
+                        int endpoint = turn++ % sockets.Length;
+                        var request = BuildStunRequest(out byte[] transactionId, large ? FlowLargeBytes : 0);
+                        try
+                        {
+                            await sockets[endpoint].SendAsync(request.AsMemory(), ct).ConfigureAwait(false);
+                            outstanding[TransactionKey(transactionId, 0)] = new OutstandingProbe
+                            {
+                                Endpoint = endpoint,
+                                SentAt = Stopwatch.GetTimestamp(),
+                                Large = large
+                            };
+                        }
+                        catch { }
+                        nextSendMs = now + gap;
+                    }
+                    for (int i = 0; i < sockets.Length; i++)
+                    {
+                        if (sockets[i] == null) continue;
+                        while (sockets[i].Available > 0)
+                        {
+                            UdpReceiveResult reply;
+                            try { reply = await sockets[i].ReceiveAsync(ct).ConfigureAwait(false); }
+                            catch { break; }
+                            if (!outstanding.Remove(TransactionKey(reply.Buffer, 8), out var entry)) continue;
+                            long rtt = ElapsedMs(entry.SentAt);
+                            result.AddSample(true, rtt);
+                            if (entry.Large) result.AddLarge(true);
+                            answered[entry.Endpoint] = true;
+                            try { onSample?.Invoke(true, rtt); } catch { }
+                        }
+                    }
+                    foreach (var pair in outstanding.ToList())
+                    {
+                        if (ElapsedMs(pair.Value.SentAt) < FlowTimeoutMs) continue;
+                        outstanding.Remove(pair.Key);
+                        result.AddSample(false, 0);
+                        if (pair.Value.Large) result.AddLarge(false);
+                        try { onSample?.Invoke(false, 0); } catch { }
+                    }
+                    await Task.Delay(10, ct).ConfigureAwait(false);
+                }
+                foreach (var pair in outstanding)
+                {
+                    result.AddSample(false, 0);
+                    if (pair.Value.Large) result.AddLarge(false);
+                    try { onSample?.Invoke(false, 0); } catch { }
+                }
+                int endpoints = 0;
+                foreach (bool hit in answered) if (hit) endpoints++;
+                result.EndpointsAnswered = endpoints;
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+            finally
+            {
+                foreach (var socket in sockets)
+                {
+                    try { socket?.Dispose(); } catch { }
+                }
+            }
+        }
+
+
+        private static async Task<UdpStabilityResult> TestRelayStabilityAsync(string outboundJsonStr, AppConfig cfg, CancellationToken ct, int durationMs, int intervalMs, Action<bool, long>? onSample, string? sendThroughIp, bool stun, bool tcp, bool gameLike = false)
         {
             var result = new UdpStabilityResult();
             UdpTestSession session = null;
             HttpClient relayClient = null;
+            bool flow = gameLike && !tcp && stun;
             try
             {
                 using var probeSocket = new UdpClient();
                 for (int attempt = 0; attempt < StabilitySessionAttempts && session == null; attempt++)
                 {
-                    var candidate = await StartUdpTestSessionAsync(outboundJsonStr, cfg, ct, sendThroughIp, stun).ConfigureAwait(false);
+                    var candidate = await StartUdpTestSessionAsync(outboundJsonStr, cfg, ct, sendThroughIp, stun, altUdp: flow).ConfigureAwait(false);
                     if (candidate == null) continue;
                     bool ready;
                     if (tcp)
@@ -1951,6 +2193,11 @@ namespace CrimsonX.Services
                     else candidate.Dispose();
                 }
                 if (session == null) return result;
+                if (flow)
+                {
+                    await RunUdpFlowAsync(session, result, durationMs, intervalMs, onSample, ct).ConfigureAwait(false);
+                    return result;
+                }
                 var elapsed = Stopwatch.StartNew();
                 while (elapsed.ElapsedMilliseconds < durationMs)
                 {
@@ -1960,14 +2207,7 @@ namespace CrimsonX.Services
                     else if (tcp) sample = (false, 0);
                     else sample = await ProbeUdpAsync(session.UdpPort, ct, TimeoutMs, probeSocket, requireNtpReply: !stun, stun: stun).ConfigureAwait(false);
                     var (ok, rtt) = sample;
-                    result.Sent++;
-                    if (ok)
-                    {
-                        result.Ok++;
-                        result.TotalPingMs += rtt;
-                        if (rtt < result.MinPingMs) result.MinPingMs = rtt;
-                        if (rtt > result.MaxPingMs) result.MaxPingMs = rtt;
-                    }
+                    result.AddSample(ok, rtt);
                     try { onSample?.Invoke(ok, rtt); } catch { }
                     long nextTick = (long)result.Sent * intervalMs;
                     int wait = (int)(nextTick - elapsed.ElapsedMilliseconds);

@@ -44,7 +44,7 @@ namespace CrimsonX.Services
         {
             double gap = target - current;
             if (Math.Abs(gap) < 0.5) return target;
-            return current + gap * 0.22;
+            return current + gap * 0.27;
         }
 
         public const double BreathPeriodSeconds = 1.6;

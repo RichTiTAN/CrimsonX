@@ -273,13 +273,14 @@ public partial class AppsGamesOverlay
                 changed = true;
             }
         }
-        var noMatchmakingRegionKeys = new[] { ApexDefaultKey, Titanfall2DefaultKey, MarvelRivalsDefaultKey, IRacingDefaultKey };
-        foreach (var r in _rules.Where(r => noMatchmakingRegionKeys.Contains(r.DefaultKey)))
+        // These titles have no matchmaking picker. Keep them explicitly on ALL so
+        // the builder never emits a continent reject for a stale stored region.
+        foreach (var r in _rules.Where(r => AppRulesSingboxBuilder.IsNoMatchmakingRegionKey(r.DefaultKey)))
         {
-            if (r.Country != "" || r.Region != "")
+            if (r.Country != "" || !string.Equals(r.Region, "ALL", StringComparison.Ordinal))
             {
                 r.Country = "";
-                r.Region = "";
+                r.Region = "ALL";
                 changed = true;
             }
         }
@@ -778,7 +779,7 @@ public partial class AppsGamesOverlay
             ExeName = exeName,
             ProcessNames = new List<string> { processName },
             Country = "",
-            Region = "",
+            Region = "ALL",
             TcpRouting = "Proxy",
             UdpRouting = "Direct",
             TcpAdapter = "Default",
@@ -798,7 +799,7 @@ public partial class AppsGamesOverlay
             ExeName = exeName,
             ProcessNames = new List<string>(processNames),
             Country = "",
-            Region = "",
+            Region = "ALL",
             TcpRouting = "Proxy",
             UdpRouting = "Direct",
             TcpAdapter = "Default",

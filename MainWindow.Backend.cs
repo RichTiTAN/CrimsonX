@@ -365,7 +365,9 @@ public partial class MainWindow
     {
         EnsureConnectBoxResources();
         if (_connectBreathControl == null) return;
-        _connectBreathControl.Opacity = _connectBreath.Next(DateTime.UtcNow, comingUp);
+        _connectBreathControl.Opacity = CrimsonX.Helpers.MotionService.IsPaused
+            ? (comingUp ? CrimsonX.Services.ConnectBreath.PeakOpacity : 0)
+            : _connectBreath.Next(DateTime.UtcNow, comingUp);
     }
 
     // ── Connect box press feedback ──
@@ -428,12 +430,15 @@ public partial class MainWindow
         _targetFillPct = target;
         if (_fillAnimTimer == null)
         {
-            _fillAnimTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _fillAnimTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
             _fillAnimTimer.Tick += (s, e) => {
                 if (_targetFillPct < 0) return;
+                bool paused = CrimsonX.Helpers.MotionService.IsPaused;
+                if (paused) _currentFillPct = _targetFillPct;
+                if (_state.IsConnected && !_state.IsReconnecting) _targetFillPct = 1.0;
                 double diff = _targetFillPct - _currentFillPct;
                 if (System.Math.Abs(diff) < 0.005) _currentFillPct = _targetFillPct;
-                else _currentFillPct += diff * 0.35;
+                else _currentFillPct += diff * 0.74;
                 EnsureConnectBoxResources();
                 bool comingUp = CrimsonX.Services.ConnectPhaseUi.IsComingUp(_state.IsConnected, _state.IsEngineRunning, _state.IsReconnecting);
                 if (!_state.IsConnected)
@@ -457,6 +462,7 @@ public partial class MainWindow
                     _targetFillPct = -1;
                     _fillAnimTimer.Stop();
                 }
+                if (paused) _fillAnimTimer.Stop();
             };
         }
         if (!_fillAnimTimer.IsEnabled)
@@ -478,6 +484,7 @@ public partial class MainWindow
         _session.Stop();
         _netDiag.StopStatsPolling();
         _netDiag.StopGeoTrace();
+        CrimsonX.Services.TunnelTrafficWatch.Reset();
         _logClearTimer?.Stop();
         ProxyService.SetSystemProxy(false);
         SetConnectButtonProgress(-1);
@@ -494,6 +501,7 @@ public partial class MainWindow
             CrimsonX.Services.ProcessService.KillVpnProcess(sbDebugPid);
             CrimsonX.Services.ProcessService.KillVpnProcess(xrayPid);
             CrimsonX.Services.ProcessService.KillVpnProcess(sbPid);
+            CrimsonX.Services.DummyXrayServer.Stop();
             CrimsonX.Services.TunnelEngine.Stop();
             CrimsonX.Services.IpsecTunnelEngine.StopAll();
             CrimsonX.Services.WarpService.StopAll();
@@ -514,6 +522,7 @@ public partial class MainWindow
         }
         CrimsonX.Services.ConfigTester.ResetBackgroundFlowStats();
         CrimsonX.Services.SimpleLogger.Log($"[Disconnect] Mode={_pollMode}, isClosing={isClosing}");
+        DummyXrayActive         = false;
         _state.IsConnected      = false;
         _state.IsReconnecting   = false;
         _state.LastTotalBytes   = 0;
@@ -548,6 +557,7 @@ public partial class MainWindow
             _exitIpFull = "";
             SetPublicIpTip("");
             UpdateStatusText();
+            CrimsonX.Pages.SettingsPage.Instance?.RefreshDummyXrayButton();
         });
         if (!isClosing)
         {
@@ -890,7 +900,11 @@ public partial class MainWindow
         var token = cts.Token;
         _ = Task.Run(() => CrimsonX.Services.TunnelHealthMonitor.RunAsync(
             () => _state.IsConnected,
-            () => CrimsonX.Services.TunnelEngine.IsRebuilding,
+            () => CrimsonX.Services.TunnelEngine.IsRebuilding || _tunnelRecovering,
+            () => CrimsonX.Services.TunnelTrafficWatch.SawActivityWithin(
+                CrimsonX.Services.TunnelHealthMonitor.TrafficVetoWindowMs),
+            () => CrimsonX.Services.TunnelTrafficWatch.BytesPerSec,
+            hop => OnTunnelHopSuspect(hop),
             hop => _ = OnTunnelHopLostAsync(hop, token),
             () => OnTunnelsAnswered(),
             token));
@@ -905,15 +919,17 @@ public partial class MainWindow
 
     private const int IpsecGraceSeconds = 5;
 
+    private void OnTunnelHopSuspect(CrimsonX.Services.TunnelHealthMonitor.Hop hop)
+    {
+        if (hop == null || !_state.IsConnected) return;
+        if (!string.Equals(hop.Group, CrimsonX.Services.TunnelEngine.GroupCustom, StringComparison.OrdinalIgnoreCase)) return;
+        _state.IsReconnecting = true;
+        SetConnectVisualState(true);
+    }
+
     private async Task OnTunnelHopLostAsync(CrimsonX.Services.TunnelHealthMonitor.Hop hop, CancellationToken token)
     {
         if (hop == null || token.IsCancellationRequested || !_state.IsConnected) return;
-        bool main = string.Equals(hop.Group, CrimsonX.Services.TunnelEngine.GroupCustom, StringComparison.OrdinalIgnoreCase);
-        if (main)
-        {
-            _state.IsReconnecting = true;
-            SetConnectVisualState(true);
-        }
         if (hop.Kind == CrimsonX.Services.TunnelHealthMonitor.HopKind.Ipsec)
         {
             await RecoverIpsecGroupAsync(hop.Group, token).ConfigureAwait(false);
@@ -967,7 +983,17 @@ public partial class MainWindow
                     }
                     CrimsonX.Services.SimpleLogger.Log(
                         $"[Tunnel] ({group}) the IKEv2 engine reported {engineState} but stayed silent; " +
-                        "it is restarted on its next address.");
+                        "one more probe decides.");
+                }
+                if (CrimsonX.Services.TunnelTrafficWatch.SawActivityWithin(
+                        CrimsonX.Services.TunnelHealthMonitor.TrafficVetoWindowMs)
+                    || await AwaitGroupHopsAsync(targets, token, 6000, firstTargetOnly: true).ConfigureAwait(false))
+                {
+                    CrimsonX.Services.SimpleLogger.Log(
+                        $"[Tunnel] ({group}) traffic moved through the tunnel while the probes were silent; " +
+                        "the IKEv2 engine is left running.");
+                    OnTunnelsAnswered();
+                    return;
                 }
                 CrimsonX.Services.IpsecTunnelEngine.Stop(group);
                 CrimsonX.Services.IpsecTunnelEngine.RotateToNextAddress(targets);
@@ -1021,7 +1047,8 @@ public partial class MainWindow
         }
     }
 
-    private async Task<bool> AwaitGroupHopsAsync(IReadOnlyList<CrimsonX.Services.TunnelTarget> targets, CancellationToken token)
+    private async Task<bool> AwaitGroupHopsAsync(IReadOnlyList<CrimsonX.Services.TunnelTarget> targets, CancellationToken token,
+        int timeoutMs = 2500, bool firstTargetOnly = false)
     {
         var started = DateTime.UtcNow;
         while (!token.IsCancellationRequested && _state.IsConnected)
@@ -1030,7 +1057,8 @@ public partial class MainWindow
             if (pending.Count == 0) return false;
             foreach (var target in pending)
             {
-                var probe = await CrimsonX.Services.TunnelHopProbe.ProbeAsync(target.Port, 2500, token).ConfigureAwait(false);
+                var probe = await CrimsonX.Services.TunnelHopProbe
+                    .ProbeAsync(target.Port, timeoutMs, token, firstTargetOnly: firstTargetOnly).ConfigureAwait(false);
                 if (!probe.Ok) return false;
                 CrimsonX.Services.SimpleLogger.Log(
                     $"[Tunnel] hop '{target.Parsed?.Label}' answers again through 127.0.0.1:{target.Port} after " +
@@ -1046,6 +1074,7 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             EnsureConnectBoxResources();
+            CrimsonX.Pages.SettingsPage.Instance?.RefreshDummyXrayButton();
             if (connecting)
             {
                 if (_connectText != null)
@@ -1072,7 +1101,7 @@ public partial class MainWindow
         });
     }
 
-    private static bool ControllerIsListening(string controller, int timeoutMs)
+    private static bool ControllerIsListening(string controller, int timeoutMs, global::System.Diagnostics.Process? process = null)
     {
         if (string.IsNullOrWhiteSpace(controller)) return false;
         int colon = controller.LastIndexOf(':');
@@ -1080,6 +1109,7 @@ public partial class MainWindow
         int deadline = Environment.TickCount + timeoutMs;
         while (Environment.TickCount < deadline)
         {
+            if (process != null && HasExited(process)) return false;
             try
             {
                 using var client = new System.Net.Sockets.TcpClient();
@@ -1096,11 +1126,12 @@ public partial class MainWindow
         return false;
     }
 
-    internal async Task<bool> StartOrRestartSingBoxVerifiedAsync(bool killRunning, int timeoutSeconds, CancellationToken ct = default)
+    internal async Task<bool> StartOrRestartSingBoxVerifiedAsync(bool killRunning, int timeoutSeconds, CancellationToken ct = default, CrimsonX.Models.AppConfig? runtimeConfig = null)
     {
         try { await _singBoxRestartLock.WaitAsync(ct); }
         catch (OperationCanceledException) { return false; }
-        bool chained = CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg);
+        var cfg = runtimeConfig ?? _cfg;
+        bool chained = CrimsonX.Services.ExitNodeChain.ShouldChain(cfg);
         bool showConnecting = chained && killRunning;
         int? spawnedPid = null;
         try
@@ -1113,7 +1144,7 @@ public partial class MainWindow
             if (showConnecting) SetConnectVisualState(true);
             var ruleTunnels = await Task.Run(() =>
             {
-                bool ok = CrimsonX.Services.AppRulesSingboxBuilder.EnsureRuleTunnels(_cfg, ct, out string error);
+                bool ok = CrimsonX.Services.AppRulesSingboxBuilder.EnsureRuleTunnels(cfg, ct, out string error);
                 return (ok, error);
             }, ct);
             string ruleTunnelError = ruleTunnels.error;
@@ -1129,8 +1160,8 @@ public partial class MainWindow
             }
             string controller = CrimsonX.Services.SingboxClashApi.ReallocateController();
             CrimsonX.Services.SimpleLogger.Log($"[SingBox] clash controller on {controller}.");
-            if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(_cfg, _cfg.SbDir), ct)) return false;
-            var process = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", _cfg.SbDir), ct);
+            if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir), ct)) return false;
+            var process = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir), ct);
             if (process == null) return false;
             _sbPid = process.Id;
             spawnedPid = process.Id;
@@ -1149,13 +1180,23 @@ public partial class MainWindow
                     CrimsonX.Services.SimpleLogger.Log($"[SingBox] the instance exited right after start (code {ExitCodeOf(process)}); see the [sing-box.exe] lines above.");
                     return false;
                 }
-                if (!ControllerIsListening(CrimsonX.Services.SingboxClashApi.Controller, 5000))
+                bool controllerReady = await Task.Run(() =>
+                    ControllerIsListening(CrimsonX.Services.SingboxClashApi.Controller, 12000, process), ct);
+                if (!controllerReady)
                 {
-                    CrimsonX.Services.SimpleLogger.Log("[SingBox] the clash controller never answered; killing the instance.");
-                    try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
-                    _sbPid = null;
-                    spawnedPid = null;
-                    return false;
+                    if (HasExited(process))
+                    {
+                        CrimsonX.Services.SimpleLogger.Log(
+                            $"[SingBox] the instance exited before its clash controller answered (code {ExitCodeOf(process)}); see the [sing-box.exe] lines above.");
+                        _sbPid = null;
+                        spawnedPid = null;
+                        return false;
+                    }
+                    // The clash API is only the statistics surface. A live engine with a
+                    // controller that is slow, blocked, or bound elsewhere must not be
+                    // killed: the tunnel itself can still carry traffic.
+                    CrimsonX.Services.SimpleLogger.Log(
+                        "[SingBox] the clash controller never answered, but sing-box is still running; keeping the instance and continuing without live statistics.");
                 }
                 CrimsonX.Services.SimpleLogger.Log($"[SingBox] started (pid={_sbPid}).");
                 return true;
@@ -1174,7 +1215,7 @@ public partial class MainWindow
                 spawnedPid = null;
                 return false;
             }
-            if (!string.Equals(_cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase))
             {
                 CrimsonX.Services.SimpleLogger.Log("[ExitNode] The chain did not come up; the proxy stays on xray.");
                 try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
@@ -1190,8 +1231,8 @@ public partial class MainWindow
             spawnedPid = null;
             if (chained) await CrimsonX.Services.ExitNodeChain.WaitForProxyPortFreeAsync(2000);
             CrimsonX.Services.SingboxClashApi.ReallocateController();
-            if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(_cfg, _cfg.SbDir, skipExitNode: true))) return false;
-            var retry = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", _cfg.SbDir));
+            if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir, skipExitNode: true))) return false;
+            var retry = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir));
             if (retry == null) return false;
             _sbPid = retry.Id;
             spawnedPid = retry.Id;
@@ -1282,7 +1323,9 @@ public partial class MainWindow
         SetConnectButtonProgress(ConnectProgress.Discovery);
         try
         {
-            bool ok = await StartOrRestartSingBoxVerifiedAsync(killRunning: true, RestartExitNodeTimeoutSeconds, ct);
+            var runtimeConfig = DummyXrayActive ? _cfg.CreateDummyRuntimeConfig() : null;
+            bool ok = await StartOrRestartSingBoxVerifiedAsync(
+                killRunning: true, RestartExitNodeTimeoutSeconds, ct, runtimeConfig);
             if (ok)
             {
                 SetConnectButtonProgress(ConnectProgress.EngineStart);
@@ -1411,6 +1454,9 @@ public partial class MainWindow
                     WindowState = _restoreState;
                     Show();
                     Activate();
+                    CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(true);
+                    SetGraphAnimationPaused(false);
+                    CrimsonX.Controls.AnimatedBackground.Instance?.SetHomeTabActive(_homeTabActive);
                     sw.Stop();
                     if (sw.ElapsedMilliseconds > 150)
                         CrimsonX.Services.SimpleLogger.Log($"[UI] restoring the window from the tray took {sw.ElapsedMilliseconds} ms (state {_restoreState})");

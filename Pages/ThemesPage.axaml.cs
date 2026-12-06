@@ -44,6 +44,8 @@ public partial class ThemesPage : UserControl
     {
         _isInitializing = true;
         UpdateGlowButtons();
+        var pauseAll = this.FindControl<ToggleSwitch>("togPauseAllAnimations");
+        if (pauseAll != null) pauseAll.IsChecked = MainWindow.Instance.Config.PauseAllAnimations;
         MainWindow.Instance.UpdateGlobalAnimations();
         _isInitializing = false;
     }
@@ -56,7 +58,7 @@ public partial class ThemesPage : UserControl
         var btnDisable = this.FindControl<Button>("btnDisableGlows");
         if (btnPause != null)
         {
-            if (MainWindow.Instance.Config.PauseGlows)
+            if (MainWindow.Instance.Config.PauseGlows || MainWindow.Instance.Config.PauseAllAnimations)
                 btnPause.Classes.Add("activeMode");
             else
                 btnPause.Classes.Remove("activeMode");
@@ -88,6 +90,16 @@ public partial class ThemesPage : UserControl
         MainWindow.Instance.UpdateGlobalAnimations();
     }
 
+    private void PauseAllAnimations_CheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        var toggle = sender as ToggleSwitch;
+        MainWindow.Instance.Config.PauseAllAnimations = toggle?.IsChecked ?? false;
+        UpdateGlowButtons();
+        MainWindow.Instance.RequestSave();
+        MainWindow.Instance.UpdateGlobalAnimations();
+    }
+
     // ── Localization ──
 
     internal void UpdateLocalization()
@@ -108,5 +120,6 @@ public partial class ThemesPage : UserControl
         CrimsonX.Localization.AppStrings.Apply(F("lblManageGlow"), CrimsonX.Localization.AppStrings.ThemeManageGlow);
         CrimsonX.Localization.AppStrings.Apply(F("lblPauseGlows"), CrimsonX.Localization.AppStrings.ThemePauseGlows);
         CrimsonX.Localization.AppStrings.Apply(F("lblDisableGlows"), CrimsonX.Localization.AppStrings.ThemeDisableGlows);
+        CrimsonX.Localization.AppStrings.Apply(F("lblPauseAllAnimations"), CrimsonX.Localization.AppStrings.ThemePauseAllAnimations);
     }
 }

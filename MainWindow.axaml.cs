@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     internal static MainWindow Instance { get; private set; }
     internal AppConfig Config => _cfg;
     internal AppState State => _state;
+    internal bool DummyXrayActive { get; set; }
     internal void RequestSave() => RequestConfigSave();
     internal void RestartXray() => SmartRestartXray();
 
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
     private bool _closeDeferred;
 
     private DispatcherTimer? _autoBootTimer; 
+    private Task _startupSweep = Task.CompletedTask;
     internal string _pollMode = "Proxy Mode";
 
     internal Models.AppState GetState() => _state;
@@ -76,10 +78,18 @@ public partial class MainWindow : Window
         CrimsonX.Services.BackgroundTask.Run("engine report", () => CrimsonX.Services.EngineReport.AnnounceAsync(_cfg));
         CrimsonX.Services.BackgroundTask.Run("country exit feed", () => RefreshCountryExitFeedAsync());
         CrimsonX.Services.BackgroundTask.Run("dns heal", () => CrimsonX.Services.SystemDnsService.HealFromDiskAsync());
-        CrimsonX.Services.ProcessService.SweepStrayEngines(
-            System.IO.Path.Combine(_cfg.SbDir, "sing-box.exe"),
-            System.IO.Path.Combine(_cfg.XrayDir, "xray.exe"));
+        _startupSweep = Task.Run(() =>
+        {
+            try
+            {
+                CrimsonX.Services.ProcessService.SweepStrayEngines(
+                    System.IO.Path.Combine(_cfg.SbDir, "sing-box.exe"),
+                    System.IO.Path.Combine(_cfg.XrayDir, "xray.exe"));
+            }
+            catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+        });
         InitializeComponent();
+        UpdateGlobalAnimations();
         var quickSettings = this.FindControl<CrimsonX.Controls.QuickSettingsPanel>("quickSettings");
         if (quickSettings != null) quickSettings.SizeChanged += (_, _) => RepositionVisibleToast();
         CrimsonX.Services.BackgroundTask.Run("startup cleanup", () => Task.Run(() =>
@@ -94,17 +104,17 @@ public partial class MainWindow : Window
         }));
         var startupNav = this.FindControl<CrimsonX.Controls.NavigationBar>("navBar");
         startupNav?.SetAdBlockerState(_cfg.EnableAdBlock);
-        if (_cfg.StartupTab == "AppsGames")
-        {
-            var navBar = this.FindControl<CrimsonX.Controls.NavigationBar>("navBar");
-            if (navBar != null)
-            {
-                navBar.SelectTab("AppsGames");
-            }
-        }
         DataContext = this;
-        this.Deactivated += (s, e) => { CloseAllOverlays(); CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(false); };
-        this.Activated += (s, e) => CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(true);
+        this.Deactivated += (s, e) => { CloseAllOverlays(); CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(false); SetGraphAnimationPaused(true); };
+        this.Activated += (s, e) => { CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(true); SetGraphAnimationPaused(_cfg.PauseAllAnimations); };
+        this.PropertyChanged += (s, e) =>
+        {
+            if (e.Property != WindowStateProperty) return;
+            bool minimized = WindowState == global::Avalonia.Controls.WindowState.Minimized;
+            CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(!minimized && IsActive);
+            SetGraphAnimationPaused(minimized || _cfg.PauseAllAnimations);
+            if (!minimized) RedrawLastGraph();
+        };
         var lblVer = this.FindControl<global::Avalonia.Controls.TextBlock>("lblVersion");
         if (lblVer != null) lblVer.Text = Services.UpdateService.AppVersion;
         ApplyTheme(_cfg.ThemeColor);
@@ -139,12 +149,15 @@ public partial class MainWindow : Window
                 Opacity = 1;
             }
             this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.MigrateRulesOnStartup();
+            ApplyStartupTab();
             StartUpdateCheck();
             if (_cfg.StartMinimized)
             {
                 WindowState = global::Avalonia.Controls.WindowState.Minimized;
                 if (_cfg.MinimizeToTray)
                 {
+                    CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(false);
+                    SetGraphAnimationPaused(true);
                     Hide();
                 }
             }
@@ -157,12 +170,13 @@ public partial class MainWindow : Window
         if (_cfg.AutoStart && !_state.IsFirstLaunch)
         {
             bool fired = false;
-            void FireAutoConnect()
+            async void FireAutoConnect()
             {
                 if (fired || !EulaStore.IsAccepted()) return;
                 fired = true;
                 LayoutUpdated -= OnFirstLayout;
                 _autoBootTimer?.Stop();
+                try { await _startupSweep; } catch { }
                 if (!_state.AbortBoot)
                     Dispatcher.UIThread.Post(
                         () => BeginAutoConnect(),
@@ -720,6 +734,19 @@ public partial class MainWindow : Window
 
     // ── Apply Settings & Mode UI ──
 
+    private void ApplyStartupTab()
+    {
+        if (!string.Equals(_cfg.StartupTab, "AppsGames", StringComparison.OrdinalIgnoreCase)) return;
+        var navBar = this.FindControl<CrimsonX.Controls.NavigationBar>("navBar");
+        if (navBar == null) return;
+        navBar.SelectTab("AppsGames");
+        // The radio's checked event is raised once the control is attached to the
+        // visual tree; make the page selection explicit if that event was missed.
+        var carousel = this.FindControl<global::Avalonia.Controls.Carousel>("MainCarousel");
+        if (carousel != null && carousel.SelectedIndex != 5)
+            NavBar_NavChanged(navBar, "AppsGames");
+    }
+
     private void ApplyLoadedSettings()
     {
         _isInitializingSettings = true;
@@ -751,6 +778,8 @@ public partial class MainWindow : Window
         if (_cfg.MinimizeToTray)
         {
             _restoreState = WindowState;
+            CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(false);
+            SetGraphAnimationPaused(true);
             Hide();
         }
         else
@@ -807,7 +836,7 @@ public partial class MainWindow : Window
 
     private System.Collections.Generic.Dictionary<global::Avalonia.Media.SolidColorBrush, (global::Avalonia.Media.Color Start, global::Avalonia.Media.Color End, System.DateTime StartTime)> _colorAnimations = new();
     private readonly System.Collections.Generic.List<global::Avalonia.Media.SolidColorBrush> _colorAnimationKeys = new();
-    // Reused at ~60 Hz during a theme fade instead of allocating a new list each tick.
+    // Reused during a theme fade instead of allocating a new list each tick.
     private global::Avalonia.Threading.DispatcherTimer? _colorTimer;
 
     // ── Theme & Animation Application ──
@@ -817,10 +846,16 @@ public partial class MainWindow : Window
         if (global::Avalonia.Application.Current?.Resources.TryGetValue(key, out var res) == true && res is global::Avalonia.Media.SolidColorBrush brush)
         {
             if (brush.Color == color) return;
+            if (CrimsonX.Helpers.MotionService.IsPaused)
+            {
+                brush.Color = color;
+                _colorAnimations.Remove(brush);
+                return;
+            }
             _colorAnimations[brush] = (brush.Color, color, System.DateTime.UtcNow);
             if (_colorTimer == null)
             {
-                _colorTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(16) };
+                _colorTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = System.TimeSpan.FromMilliseconds(50) };
                 _colorTimer.Tick += (s, e) =>
                 {
                     bool allDone = true;
@@ -858,6 +893,15 @@ public partial class MainWindow : Window
             global::Avalonia.Application.Current.Resources[key] = new global::Avalonia.Media.SolidColorBrush(color);
         }
     }
+
+    private void FinishThemeFades()
+    {
+        foreach (var animation in _colorAnimations)
+            animation.Key.Color = animation.Value.End;
+        _colorAnimations.Clear();
+        _colorTimer?.Stop();
+    }
+
 
     internal void ApplyTheme(string themeName)
     {
@@ -933,7 +977,7 @@ public partial class MainWindow : Window
             SetAnimatableBrush("ThemeGlow2Brush", glow2Brush.Color);
             SetAnimatableBrush("ThemeGlow3Brush", glow3Brush.Color);
                         CrimsonX.Controls.AnimatedBackground.Instance?.UpdateTheme(glow1Brush.Color, glow2Brush.Color, glow3Brush.Color);
-            CrimsonX.Controls.AnimatedBackground.Instance?.ApplySettings(_cfg.PauseGlows, _cfg.DisableGlows);
+            CrimsonX.Controls.AnimatedBackground.Instance?.ApplySettings(_cfg.PauseGlows || _cfg.PauseAllAnimations, _cfg.DisableGlows);
             SetAnimatableBrush("ToggleSwitchFillOn", accent.Color);
             SetAnimatableBrush("ToggleSwitchFillOnPointerOver", accentHover.Color);
             SetAnimatableBrush("ToggleSwitchFillOnPressed", accentPressed.Color);
@@ -959,7 +1003,8 @@ public partial class MainWindow : Window
 
         public void UpdateGlobalAnimations()
     {
-        bool glowsAllowed = !_cfg.PauseGlows && !_cfg.DisableGlows;
+        bool pauseAll = _cfg.PauseAllAnimations;
+        bool glowsAllowed = !pauseAll && !_cfg.PauseGlows && !_cfg.DisableGlows;
         if (glowsAllowed)
         {
             if (!this.Classes.Contains("anim-glows")) this.Classes.Add("anim-glows");
@@ -969,9 +1014,22 @@ public partial class MainWindow : Window
             this.Classes.Remove("anim-glows");
         }
         CrimsonX.Controls.AnimatedBackground.Instance?.ApplySettings(
-            _cfg.PauseGlows, 
+            _cfg.PauseGlows || pauseAll,
             _cfg.DisableGlows
         );
+        SetGraphAnimationPaused(pauseAll);
+        CrimsonX.Helpers.MotionService.SetPaused(pauseAll, this, this.Styles);
+        if (pauseAll)
+        {
+            _fillAnimTimer?.Stop();
+            _statusTimer?.Stop();
+            _sparkHideTimer?.Stop();
+            FinishThemeFades();
+        }
+        else
+        {
+            RedrawLastGraph();
+        }
     }
 
     private string _previousNav = "Home";
@@ -1043,7 +1101,8 @@ public partial class MainWindow : Window
             case "About": carousel.SelectedIndex = 4; break;
             case "AppsGames": carousel.SelectedIndex = 5; break;
         }
-        CrimsonX.Controls.AnimatedBackground.Instance?.SetHomeTabActive(carousel.SelectedIndex == 0);
+        _homeTabActive = carousel.SelectedIndex == 0;
+        CrimsonX.Controls.AnimatedBackground.Instance?.SetHomeTabActive(_homeTabActive);
         var panTabDarken = this.FindControl<global::Avalonia.Controls.Border>("panTabDarken");
         if (panTabDarken != null)
         {

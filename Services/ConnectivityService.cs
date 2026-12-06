@@ -42,6 +42,11 @@ namespace CrimsonX.Services
 
     public static class ConnectivityService
     {
+        private static readonly object SnapshotLock = new object();
+        private static readonly TimeSpan SnapshotTtl = TimeSpan.FromSeconds(1);
+        private static List<AdapterSnapshot>? _snapshotCache;
+        private static DateTime _snapshotStamp;
+
         private static readonly string[] VirtualMarkers =
         {
             "virtual", "vethernet", "hyper-v", "wsl", "docker", "vmware", "virtualbox",
@@ -52,6 +57,22 @@ namespace CrimsonX.Services
 
         public static IEnumerable<AdapterSnapshot> Snapshot()
         {
+            lock (SnapshotLock)
+            {
+                if (_snapshotCache != null && DateTime.UtcNow - _snapshotStamp < SnapshotTtl)
+                    return _snapshotCache;
+            }
+            var fresh = BuildSnapshot();
+            lock (SnapshotLock)
+            {
+                _snapshotCache = fresh;
+                _snapshotStamp = DateTime.UtcNow;
+            }
+            return fresh;
+        }
+
+        private static List<AdapterSnapshot> BuildSnapshot()
+        {
             NetworkInterface[] nics;
             try
             {
@@ -60,7 +81,7 @@ namespace CrimsonX.Services
             catch (Exception ex)
             {
                 SimpleLogger.Log(ex);
-                return Array.Empty<AdapterSnapshot>();
+                return new List<AdapterSnapshot>();
             }
             var list = new List<AdapterSnapshot>(nics.Length);
             foreach (var nic in nics)

@@ -55,7 +55,7 @@ namespace CrimsonX.Services
         }
 
         public static async Task<TResult> ProbeAsync(int port, int timeoutMs = DefaultTimeoutMs, CancellationToken ct = default,
-            string user = "", string password = "")
+            string user = "", string password = "", bool firstTargetOnly = false)
         {
             var result = new TResult();
             if (port <= 0)
@@ -85,6 +85,7 @@ namespace CrimsonX.Services
                     result.Definitive = true;
                     break;
                 }
+                if (firstTargetOnly) break;
             }
             result.Error = string.Join("; ", failures);
             return result;

@@ -39,6 +39,7 @@ namespace CrimsonX.Models
 
         public bool PauseGlows { get; set; } = false;
         public bool DisableGlows { get; set; } = false;
+        public bool PauseAllAnimations { get; set; } = false;
 
         public bool PinTopBar { get; set; } = true;
 
@@ -133,6 +134,30 @@ namespace CrimsonX.Models
         public string UdpScanProtocol { get; set; } = "UDP";
 
         public List<DnsRestoreEntry> DnsRestore { get; set; } = new List<DnsRestoreEntry>();
+
+        [JsonIgnore]
+        public bool IsDummyRuntime { get; set; }
+
+        public AppConfig CreateDummyRuntimeConfig()
+        {
+            var copy = (AppConfig)MemberwiseClone();
+            copy.IsDummyRuntime = true;
+            copy.EnableUpstreamDoh = false;
+            copy.EnableCustomConfigs = false;
+            copy.CustomConfig1 = "";
+            copy.CustomConfig2 = "";
+            copy.EnableV2rayChain = false;
+            copy.V2rayChainJson = "";
+            copy.EnableWarp = false;
+            copy.EnableLoadBalanceAdapters = false;
+            copy.EnablePerConfigAdapters = false;
+            copy.EnableAdapterBinding = false;
+            copy.SelectedAdapterName = "";
+            copy.SelectedAdapterIp = "";
+            copy.AdapterBindingBeforePerConfig = false;
+            copy.AdapterBalanceBeforePerConfig = false;
+            return copy;
+        }
     }
 
     public class DnsRestoreEntry

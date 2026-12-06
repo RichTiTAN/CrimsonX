@@ -19,19 +19,27 @@ namespace CrimsonX.Services
     {
         internal const int HopTimeoutMs = 1500;
 
+        internal const int LoadedHopTimeoutMs = 4000;
+
+        internal const int HeavyHopTimeoutMs = 6000;
+
         internal const int WarmupRounds = 2;
 
         internal const int WarmupIntervalMs = 10000;
 
         internal const int SteadyIntervalMs = 30000;
 
-        internal const int ConfirmAttempts = 5;
+        internal const int ConfirmAttempts = 6;
 
-        internal const int ConfirmWindowMs = 10000;
+        internal const int ConfirmWindowMs = 30000;
 
-        internal const int ConfirmTimeoutMs = 1500;
+        internal const int ConfirmTimeoutMs = 3000;
 
         internal const int RecoveringIntervalMs = 10000;
+
+        internal const int TrafficVetoWindowMs = 30000;
+
+        internal const int IpsecSilentRoundsBeforeRestart = 2;
 
         internal static int ConfirmGapMs => ConfirmWindowMs / ConfirmAttempts;
 
@@ -44,11 +52,22 @@ namespace CrimsonX.Services
             Ipsec
         }
 
+        internal enum Verdict
+        {
+            Keep,
+
+            Suspect,
+
+            Down
+        }
+
         internal sealed class Hop
         {
             public string Group = "";
 
             public string Key = "";
+
+            public string Tag = "";
 
             public string Label = "";
 
@@ -59,10 +78,22 @@ namespace CrimsonX.Services
             public string Id => Group + "|" + Key + "|" + Port;
         }
 
+        internal sealed class ProbeHit
+        {
+            public Hop Hop;
+
+            public TunnelHopProbe.TResult Probe;
+        }
+
         internal static int DelayFor(int warmupRoundsDone, bool recovering)
             => recovering                      ? RecoveringIntervalMs
              : warmupRoundsDone < WarmupRounds ? WarmupIntervalMs
                                                : SteadyIntervalMs;
+
+        internal static int ProbeTimeoutFor(double bytesPerSec)
+            => bytesPerSec >= 2000000 ? HeavyHopTimeoutMs
+             : bytesPerSec >= 512000  ? LoadedHopTimeoutMs
+                                      : HopTimeoutMs;
 
         internal static List<Hop> Hops()
         {
@@ -78,6 +109,7 @@ namespace CrimsonX.Services
                     {
                         Group = group,
                         Key = key,
+                        Tag = target.Tag ?? "",
                         Label = target.Parsed?.Label ?? key,
                         Port = target.Port,
                         Kind = target.Parsed?.RequiresIpsec == true ? HopKind.Ipsec
@@ -95,6 +127,36 @@ namespace CrimsonX.Services
             var probe = await TunnelHopProbe.ProbeAsync(hop.Port, timeoutMs, token).ConfigureAwait(false);
             return probe.Ok;
         }
+
+        internal static Verdict Decide(HopKind kind, bool definitive, bool trafficFlowing, int silentRounds)
+        {
+            if (definitive) return Verdict.Down;
+            if (trafficFlowing) return Verdict.Keep;
+            int needed = kind == HopKind.Ipsec ? IpsecSilentRoundsBeforeRestart : 1;
+            return silentRounds >= needed ? Verdict.Down : Verdict.Suspect;
+        }
+
+        internal static async Task<List<ProbeHit>> ProbeDetailedAsync(IEnumerable<Hop> hops, int timeoutMs,
+            CancellationToken token, bool firstTargetOnly = false)
+        {
+            var list = (hops ?? Enumerable.Empty<Hop>()).ToList();
+            if (list.Count == 0) return new List<ProbeHit>();
+            var results = await Task
+                .WhenAll(list.Select(hop => ProbeDetailedHopAsync(hop, timeoutMs, token, firstTargetOnly)))
+                .ConfigureAwait(false);
+            return results.ToList();
+        }
+
+        private static async Task<ProbeHit> ProbeDetailedHopAsync(Hop hop, int timeoutMs, CancellationToken token,
+            bool firstTargetOnly)
+        {
+            var hit = new ProbeHit { Hop = hop, Probe = new TunnelHopProbe.TResult { Error = "no socks port" } };
+            if (hop == null || hop.Port <= 0) return hit;
+            hit.Probe = await TunnelHopProbe
+                .ProbeAsync(hop.Port, timeoutMs, token, firstTargetOnly: firstTargetOnly).ConfigureAwait(false);
+            return hit;
+        }
+
 
         internal static async Task<List<Hop>> ProbeAsync(IEnumerable<Hop> hops, CancellationToken token)
         {
@@ -135,9 +197,14 @@ namespace CrimsonX.Services
         }
 
         internal static async Task RunAsync(Func<bool> isConnected, Func<bool> isBusy,
-            Action<Hop> onHopLost, Action onTunnelsAnswered, CancellationToken token)
+            Func<bool> trafficFlowing, Func<double> bytesPerSec,
+            Action<Hop> onHopSuspect, Action<Hop> onHopLost, Action onTunnelsAnswered,
+            CancellationToken token)
         {
             var down = new Dictionary<string, Hop>(StringComparer.Ordinal);
+            var silent = new Dictionary<string, int>(StringComparer.Ordinal);
+            bool busyLinkLogged = false;
+            bool suspectRaised = false;
             int warmupRounds = 0;
             bool recovering = false;
             while (!token.IsCancellationRequested)
@@ -146,6 +213,9 @@ namespace CrimsonX.Services
                 if (!isConnected())
                 {
                     down.Clear();
+                    silent.Clear();
+                    busyLinkLogged = false;
+                    suspectRaised = false;
                     recovering = false;
                     warmupRounds = 0;
                     continue;
@@ -156,22 +226,34 @@ namespace CrimsonX.Services
                 {
                     if (down.Count == 0) continue;
                     down.Clear();
+                    silent.Clear();
+                    busyLinkLogged = false;
+                    suspectRaised = false;
                     recovering = false;
                     onTunnelsAnswered?.Invoke();
                     continue;
                 }
                 if (!recovering) warmupRounds++;
-                var failed = await ProbeAsync(hops, token).ConfigureAwait(false);
+                foreach (var hop in hops)
+                {
+                    if (hop.Kind != HopKind.Ipsec) continue;
+                    TunnelTrafficWatch.SampleInterface(hop.Id, IpsecTunnelEngine.LocalIpFor(hop.Group, hop.Tag));
+                }
+                double rate = bytesPerSec != null ? bytesPerSec() : 0;
+                var hits = await ProbeDetailedAsync(hops, ProbeTimeoutFor(rate), token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
 
                 if (recovering)
                 {
-                    var failedIds = new HashSet<string>(failed.Select(h => h.Id), StringComparer.Ordinal);
+                    var failedIds = new HashSet<string>(
+                        hits.Where(hit => hit.Probe == null || !hit.Probe.Ok).Select(hit => hit.Hop.Id),
+                        StringComparer.Ordinal);
                     foreach (var hop in hops)
                     {
                         if (!failedIds.Contains(hop.Id))
                         {
                             down.Remove(hop.Id);
+                            silent.Remove(hop.Id);
                             continue;
                         }
                         if (down.ContainsKey(hop.Id)) continue;
@@ -181,35 +263,102 @@ namespace CrimsonX.Services
                         onHopLost?.Invoke(hop);
                     }
                     if (down.Count > 0) continue;
+                    suspectRaised = false;
                     recovering = false;
                     warmupRounds = WarmupRounds;
+                    busyLinkLogged = false;
                     onTunnelsAnswered?.Invoke();
                     continue;
                 }
 
-                if (failed.Count == 0) continue;
-
-                var confirmed = new List<Hop>();
-                foreach (var hop in failed)
+                var failed = hits.Where(hit => hit.Probe == null || !hit.Probe.Ok).ToList();
+                if (failed.Count == 0)
                 {
-                    if (await ConfirmAsync(ct => ProbeHopAsync(hop, ConfirmTimeoutMs, ct), token).ConfigureAwait(false))
+                    silent.Clear();
+                    busyLinkLogged = false;
+                    if (suspectRaised)
+                    {
+                        suspectRaised = false;
+                        onTunnelsAnswered?.Invoke();
+                    }
+                    continue;
+                }
+
+                if (trafficFlowing != null && trafficFlowing())
+                {
+                    if (!busyLinkLogged)
+                    {
+                        busyLinkLogged = true;
+                        SimpleLogger.Log(
+                            $"[Tunnel] ({failed[0].Hop.Group}) the probes stayed silent but traffic moved through " +
+                            "the tunnel; the session is kept.");
+                    }
+                    if (suspectRaised)
+                    {
+                        suspectRaised = false;
+                        onTunnelsAnswered?.Invoke();
+                    }
+                    continue;
+                }
+                busyLinkLogged = false;
+
+                var stillFailing = new HashSet<string>(failed.Select(hit => hit.Hop.Id), StringComparer.Ordinal);
+                foreach (var hop in hops)
+                {
+                    if (!stillFailing.Contains(hop.Id)) silent.Remove(hop.Id);
+                }
+
+                var confirmed = new List<ProbeHit>();
+                foreach (var hit in failed)
+                {
+                    if (hit.Probe != null && hit.Probe.Definitive)
+                    {
+                        confirmed.Add(hit);
                         continue;
-                    confirmed.Add(hop);
+                    }
+                    bool answered = await ConfirmAsync(async ct =>
+                    {
+                        var attempt = await TunnelHopProbe
+                            .ProbeAsync(hit.Hop.Port, ConfirmTimeoutMs, ct, firstTargetOnly: true).ConfigureAwait(false);
+                        return attempt.Ok;
+                    }, token).ConfigureAwait(false);
+                    if (answered) continue;
+                    confirmed.Add(hit);
                 }
                 if (confirmed.Count == 0)
                 {
                     SimpleLogger.Log(
-                        $"[Tunnel] ({failed[0].Group}) a probe round came back empty but the confirm window answered; the session is kept.");
+                        $"[Tunnel] ({failed[0].Hop.Group}) a probe round came back empty but the confirm window " +
+                        "answered; the session is kept.");
                     continue;
                 }
-                recovering = true;
-                foreach (var hop in confirmed)
+                bool anyDown = false;
+                foreach (var hit in confirmed)
                 {
+                    var hop = hit.Hop;
+                    silent.TryGetValue(hop.Id, out int rounds);
+                    rounds++;
+                    silent[hop.Id] = rounds;
+                    if (Decide(hop.Kind, hit.Probe != null && hit.Probe.Definitive, false, rounds) == Verdict.Suspect)
+                    {
+                        if (rounds == 1)
+                        {
+                            SimpleLogger.Log(
+                                $"[Tunnel] ({hop.Group}) the hop '{hop.Label}' on 127.0.0.1:{hop.Port} stayed silent " +
+                                "through the confirm window; it is watched before any restart.");
+                            suspectRaised = true;
+                            onHopSuspect?.Invoke(hop);
+                        }
+                        continue;
+                    }
                     down[hop.Id] = hop;
                     SimpleLogger.Log(
-                        $"[Tunnel] ({hop.Group}) the hop '{hop.Label}' on 127.0.0.1:{hop.Port} stayed silent through the confirm window.");
+                        $"[Tunnel] ({hop.Group}) the hop '{hop.Label}' on 127.0.0.1:{hop.Port} stayed silent through " +
+                        $"{rounds} confirm window(s).");
                     onHopLost?.Invoke(hop);
+                    anyDown = true;
                 }
+                if (anyDown) recovering = true;
             }
         }
 

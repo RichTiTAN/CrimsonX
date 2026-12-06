@@ -571,6 +571,7 @@ namespace CrimsonX.Services
             var result = new TunnelParseResult { Kind = TunnelKind.OpenVpn, Endpoint = endpoint };
             result.User = endpoint["username"]?.ToString() ?? "";
             result.Password = endpoint["password"]?.ToString() ?? "";
+            result.DnsServers = AwgConfig.ReadDnsServers(endpoint["dns"]?.ToString() ?? "", out _);
             return result;
         }
 
@@ -795,7 +796,10 @@ namespace CrimsonX.Services
             }
             if (awgLinkError.Length > 0)
                 return new TunnelParseResult { Kind = TunnelKind.WireGuard, Error = awgLinkError };
-            return new TunnelParseResult { Kind = TunnelKind.WireGuard, Endpoint = endpoint, Label = label };
+            var wireGuardLink = new TunnelParseResult { Kind = TunnelKind.WireGuard, Endpoint = endpoint, Label = label };
+            wireGuardLink.DnsServers = AwgConfig.ReadDnsServers(QueryValue(qs, "dns"), out string wireGuardDnsWarning);
+            if (wireGuardDnsWarning.Length > 0) SimpleLogger.Log($"[Tunnel] {wireGuardDnsWarning}");
+            return wireGuardLink;
         }
 
         private static Dictionary<string, string> ParseQueryPairs(string query)
@@ -898,7 +902,10 @@ namespace CrimsonX.Services
             }
             if (awgError.Length > 0)
                 return new TunnelParseResult { Kind = TunnelKind.WireGuard, Error = awgError };
-            return new TunnelParseResult { Kind = TunnelKind.WireGuard, Endpoint = endpoint };
+            var wireGuardResult = new TunnelParseResult { Kind = TunnelKind.WireGuard, Endpoint = endpoint };
+            wireGuardResult.DnsServers = AwgConfig.ReadDnsServers(Value(interfaceValues, "dns"), out string wireGuardDnsWarning);
+            if (wireGuardDnsWarning.Length > 0) SimpleLogger.Log($"[Tunnel] {wireGuardDnsWarning}");
+            return wireGuardResult;
         }
 
         private static string Value(Dictionary<string, string> values, params string[] keys)
@@ -958,6 +965,7 @@ namespace CrimsonX.Services
         {
             public string Network = "udp";
             public readonly List<Tuple<string, int, string>> Remotes = new List<Tuple<string, int, string>>();
+            public readonly List<string> DnsServers = new List<string>();
             public string Label = "";
             public bool RemoteRandom;
             public bool Client;
@@ -1138,6 +1146,16 @@ namespace CrimsonX.Services
                     break;
                 }
                 case "remote-random": options.RemoteRandom = true; break;
+                case "dhcp-option":
+                {
+                    var args = SplitArgs(value);
+                    if (args.Length >= 2 && string.Equals(args[0], "DNS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var dns in AwgConfig.ReadDnsServers(args[1], out _))
+                            options.DnsServers.Add(dns.Port == 53 ? dns.Host : dns.Host + ":" + dns.Port);
+                    }
+                    break;
+                }
                 case "remote-cert-tls": options.RemoteCertTls = NormalizeCertificateSide(FirstArg(value)); break;
                 case "remote-cert-ku": options.RemoteCertKu = SplitArgs(value); break;
                 case "remote-cert-eku": options.RemoteCertEku = value; break;
@@ -1277,6 +1295,8 @@ namespace CrimsonX.Services
             result.NeedsCredentials = options.NeedsCredentials && options.Username.Length == 0;
             result.User = options.Username;
             result.Password = options.Password;
+            if (options.DnsServers.Count > 0)
+                result.DnsServers = AwgConfig.ReadDnsServers(string.Join(",", options.DnsServers), out _);
             return result;
         }
 

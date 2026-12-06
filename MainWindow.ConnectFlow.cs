@@ -29,6 +29,7 @@ namespace CrimsonX
         private HashSet<string> _customOutboundJsons = new HashSet<string>();
         private const int WorkerSourceCount = 6;
         private int _backgroundSeedSourceIndex = 0;
+        private List<string>? _fallbackConfigs;
         private static readonly HttpClient _workerClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
         private bool IsConfigAllowed(ConfigTestResult r)
@@ -424,6 +425,7 @@ namespace CrimsonX
             var droppedForCache = new HashSet<string>(StringComparer.Ordinal);
             _untestedConfigs = new ConcurrentQueue<string>();
             _validateConfigs = new ConcurrentQueue<string>();
+            _fallbackConfigs = null;
 
             bool MoreSources() => poolSourceIndex < poolSubscriptions.Count || sourceIndex < WorkerSourceCount;
             if (poolSubscriptions.Count > 0)
@@ -1087,7 +1089,45 @@ namespace CrimsonX
                     CrimsonX.Services.SimpleLogger.LogFirst($"fetch-error|{ex.Message}", $"[Fetch] Data worker#{wi}/{index} error: {ex.Message}");
                 }
             }
-            return new List<string>();
+            if (CrimsonX.Services.AppSecrets.FallbackConfigUrls.Length == 0) return new List<string>();
+            return await FetchFallbackConfigsAsync(ct);
+        }
+
+        private async Task<List<string>> FetchFallbackConfigsAsync(CancellationToken ct)
+        {
+            if (_fallbackConfigs != null) return new List<string>(_fallbackConfigs);
+            var merged = new List<string>();
+            foreach (string url in CrimsonX.Services.AppSecrets.FallbackConfigUrls)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var result = await CrimsonX.Services.SubscriptionFeed.FetchAsync(url, ct).ConfigureAwait(false);
+                    if (!result.Ok)
+                    {
+                        CrimsonX.Services.SimpleLogger.Log($"[Fetch] GitHub backup failed: {result.Error}");
+                        continue;
+                    }
+                    int added = 0;
+                    foreach (string config in result.Configs)
+                    {
+                        if (string.IsNullOrWhiteSpace(config) || merged.Contains(config)) continue;
+                        merged.Add(config);
+                        added++;
+                    }
+                    CrimsonX.Services.SimpleLogger.Log($"[Fetch] GitHub backup '{result.Name}': {added} config(s).");
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    CrimsonX.Services.SimpleLogger.Log($"[Fetch] GitHub backup error: {ex.Message}");
+                }
+            }
+            _fallbackConfigs = new List<string>(merged);
+            return merged;
         }
 
     // ── Background Testing Loop ──
@@ -1295,8 +1335,117 @@ namespace CrimsonX
             return false;
         }
 
-        private async Task<int?> StartSingBoxAsync(CancellationToken ct)
-            => await StartOrRestartSingBoxVerifiedAsync(killRunning: false, ExitNodeTimeoutSeconds, ct) ? _sbPid : null;
+        private async Task<int?> StartSingBoxAsync(CancellationToken ct, CrimsonX.Models.AppConfig? runtimeConfig = null)
+            => await StartOrRestartSingBoxVerifiedAsync(killRunning: false, ExitNodeTimeoutSeconds, ct, runtimeConfig) ? _sbPid : null;
+
+        internal async Task ConnectDummyXrayAsync()
+        {
+            if (_state.IsConnected || _state.IsEngineRunning || _state.IsReconnecting)
+            {
+                ShowToast(CrimsonX.Localization.AppStrings.ToastDummyXrayBusy, ToastKind.Info);
+                return;
+            }
+            if (_cfg.EnableAdapterBinding && !string.IsNullOrWhiteSpace(_cfg.SelectedAdapterName))
+            {
+                bool exists = false;
+                foreach (var adapter in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (adapter.Name == _cfg.SelectedAdapterName
+                        && adapter.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists)
+                {
+                    ShowToast(CrimsonX.Localization.AppStrings.ToastAdapterNotAvailable, ToastKind.Error);
+                    return;
+                }
+            }
+            DummyXrayActive = true;
+            CrimsonX.Pages.SettingsPage.Instance?.RefreshDummyXrayButton();
+            lock (_pipelineCtsLock)
+            {
+                _pipelineCts?.Cancel();
+                _pipelineCts?.Dispose();
+                _pipelineCts = new CancellationTokenSource();
+            }
+            var ct = _pipelineCts.Token;
+            try
+            {
+                _state.IsEngineRunning = true;
+                _state.AbortBoot = false;
+                _state.IsConnected = false;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    ResetConnectProgressBaseline();
+                    SetConnectButtonProgress(ConnectProgress.Starting);
+                    CrimsonX.Pages.SettingsPage.Instance?.RefreshDummyXrayButton();
+                });
+                await UpdateLanIpAsync();
+                await CrimsonX.Services.SystemDnsService.ApplyAsync(_cfg);
+                Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.Preparing));
+                ProxyService.SetSystemProxy(false);
+                if (_cfg.EnableAppRules && string.Equals(_cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase))
+                {
+                    string rulesError = "";
+                    bool rulesStarted = await Task.Run(() => CrimsonX.Services.AppRulesSingboxBuilder.EnsureRuleTunnels(_cfg, ct, out rulesError), ct);
+                    if (!rulesStarted && !ct.IsCancellationRequested)
+                        Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Services.TunnelFailureText.Friendly(rulesError), ToastKind.Error));
+                }
+                else
+                {
+                    CrimsonX.Services.TunnelEngine.Stop(CrimsonX.Services.TunnelEngine.GroupRules);
+                }
+                string? clientOutbound = await Task.Run(() => CrimsonX.Services.DummyXrayServer.StartAsync(_cfg, ct), ct);
+                if (string.IsNullOrWhiteSpace(clientOutbound))
+                    throw new Exception("Dummy Xray server failed to start.");
+                var dummyConfig = _cfg.CreateDummyRuntimeConfig();
+                Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.EngineStart));
+                if (!await Task.Run(() => CrimsonX.Services.XrayPipelineManager.StartXray(
+                        new List<string> { clientOutbound! }, dummyConfig, _cfg.XrayDir, null, false), ct))
+                    throw new Exception("Xray process failed to start.");
+                if (string.Equals(dummyConfig.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase))
+                {
+                    int? sbPid = await StartSingBoxAsync(ct, dummyConfig);
+                    if (sbPid == null) throw new Exception("Singbox failed to start");
+                    _sbPid = sbPid;
+                }
+                else
+                {
+                    ApplySystemProxyForMode();
+                }
+                _state.IsConnected = true;
+                _state.SessionStartTime = DateTime.Now;
+                StartTunnelWatch();
+                StartGeoPing();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    SetConnectButtonProgress(ConnectProgress.Connected);
+                    UpdateLocalPortUI();
+                    UpdateLanPortUI();
+                    CrimsonX.Pages.SettingsPage.Instance?.RefreshDummyXrayButton();
+                    ShowToast(CrimsonX.Localization.AppStrings.ToastDummyXrayConnected, ToastKind.Success);
+                    if (_cfg.EnableAdapterBinding && string.IsNullOrEmpty(CrimsonX.Services.DummyXrayServer.AppliedAdapterIp))
+                        ShowToast(CrimsonX.Localization.AppStrings.ToastDummyXrayBindFallback, ToastKind.Info);
+                });
+                StartSessionClock();
+                StartStatsPolling();
+                CrimsonX.Services.SimpleLogger.Log("[Connect] Connected with the dummy Xray config.");
+            }
+            catch (OperationCanceledException)
+            {
+                StopAllEngines();
+            }
+            catch (Exception ex)
+            {
+                CrimsonX.Services.SimpleLogger.Log(ex);
+                StopAllEngines();
+                Dispatcher.UIThread.Post(() => ShowToast(
+                    CrimsonX.Localization.AppStrings.ToastEngineStartFailedPrefix + ex.Message, ToastKind.Error));
+            }
+        }
 
         private async Task AwaitTunnelEstablishedAsync(
             List<(int Slot, CrimsonX.Services.TunnelParseResult Tunnel, string AdapterName, string AdapterIp)> tunnels,

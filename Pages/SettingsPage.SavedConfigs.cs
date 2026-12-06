@@ -124,6 +124,7 @@ namespace CrimsonX.Pages
     public partial class SettingsPage
     {
         private readonly List<SavedConfigItem> _savedConfigs = new();
+        private int _savedConfigsGeneration;
         private bool _isSavedConfigPinging;
         private Control? _pressedSavedRow;
 
@@ -132,11 +133,11 @@ namespace CrimsonX.Pages
         private List<AppCustomConfigEntry> _configComboEntries = new();
         private bool _suppressConfigComboSync;
 
-        internal void RefreshConfigCombos()
+        internal void RefreshConfigCombos(List<AppCustomConfigEntry>? preloaded = null)
         {
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
-            _configComboEntries = AppCustomConfigStore.Load(cfg);
+            _configComboEntries = preloaded ?? AppCustomConfigStore.Load(cfg);
             var options = AppCustomConfigStore.DisplayOptions(_configComboEntries);
             bool wasSuppressed = _suppressConfigComboSync;
             _suppressConfigComboSync = true;
@@ -239,38 +240,63 @@ namespace CrimsonX.Pages
 
         internal void RefreshSavedConfigs()
         {
+            int generation = ++_savedConfigsGeneration;
             var cfg = MainWindow.Instance?.Config;
-            _savedConfigs.Clear();
-            if (cfg != null)
+            if (cfg == null)
             {
-                foreach (var entry in AppCustomConfigStore.Load(cfg))
+                _savedConfigs.Clear();
+                ApplySavedConfigRows(new List<SavedConfigRow>());
+                return;
+            }
+            CrimsonX.Services.BackgroundTask.Run("settings.saved-configs", async () =>
+            {
+                var entries = await Task.Run(() => AppCustomConfigStore.Load(cfg)).ConfigureAwait(false);
+                var prepared = new List<(string Raw, string Label, bool LabelEdited, string Detail)>(entries.Count);
+                foreach (var entry in entries)
                 {
                     if (entry == null || string.IsNullOrWhiteSpace(entry.Raw)) continue;
                     string raw = entry.Raw.Trim();
                     string label = string.IsNullOrWhiteSpace(entry.Label) ? ConfigConverter.LabelFor(raw) : entry.Label;
-                    _savedConfigs.Add(new SavedConfigItem
-                    {
-                        Raw = raw,
-                        Label = label,
-                        LabelEdited = entry.LabelEdited,
-                        Detail = raw.Length > 300 ? raw.Substring(0, 300) + "..." : raw,
-                        CanEditProfile = true,
-                        EditTip = AppStrings.TtSavedConfigEdit,
-                        CopyTip = AppStrings.TtSavedConfigsCopy,
-                        DeleteTip = AppStrings.TtSavedConfigsDelete,
-                        PingTip = AppStrings.PingBtn
-                    });
+                    prepared.Add((raw, label, entry.LabelEdited, raw.Length > 300 ? raw.Substring(0, 300) + "..." : raw));
                 }
-            }
-            var rows = new List<SavedConfigRow>((_savedConfigs.Count + 1) / 2);
-            for (int i = 0; i < _savedConfigs.Count; i += 2)
-            {
-                rows.Add(new SavedConfigRow
+                Dispatcher.UIThread.Post(() =>
                 {
-                    Left = _savedConfigs[i],
-                    Right = i + 1 < _savedConfigs.Count ? _savedConfigs[i + 1] : null
+                    if (generation != _savedConfigsGeneration) return;
+                    var items = new List<SavedConfigItem>(prepared.Count);
+                    foreach (var entry in prepared)
+                    {
+                        items.Add(new SavedConfigItem
+                        {
+                            Raw = entry.Raw,
+                            Label = entry.Label,
+                            LabelEdited = entry.LabelEdited,
+                            Detail = entry.Detail,
+                            CanEditProfile = true,
+                            EditTip = AppStrings.TtSavedConfigEdit,
+                            CopyTip = AppStrings.TtSavedConfigsCopy,
+                            DeleteTip = AppStrings.TtSavedConfigsDelete,
+                            PingTip = AppStrings.PingBtn
+                        });
+                    }
+                    _savedConfigs.Clear();
+                    _savedConfigs.AddRange(items);
+                    var rows = new List<SavedConfigRow>((_savedConfigs.Count + 1) / 2);
+                    for (int i = 0; i < _savedConfigs.Count; i += 2)
+                    {
+                        rows.Add(new SavedConfigRow
+                        {
+                            Left = _savedConfigs[i],
+                            Right = i + 1 < _savedConfigs.Count ? _savedConfigs[i + 1] : null
+                        });
+                    }
+                    ApplySavedConfigRows(rows);
+                    RefreshConfigCombos(entries);
                 });
-            }
+            });
+        }
+
+        private void ApplySavedConfigRows(List<SavedConfigRow> rows)
+        {
             var list = this.FindControl<ListBox>("lstSavedConfigs");
             if (list != null)
             {
@@ -279,7 +305,6 @@ namespace CrimsonX.Pages
             }
             var empty = this.FindControl<StackPanel>("pnlSavedEmpty");
             if (empty != null) empty.IsVisible = _savedConfigs.Count == 0;
-            RefreshConfigCombos();
         }
 
         private void SetSavedConfigsExpanded(bool expanded)

@@ -27,7 +27,7 @@ namespace CrimsonX.Services
 
         public static List<WarpEndpoint?> ActiveWarpNodes { get; private set; } = new List<WarpEndpoint?>();
 
-        public static bool StartXray(List<string> outbounds, AppConfig config, string xrayDir, IReadOnlyList<WarpEndpoint?>? warpNodes = null)
+        public static bool StartXray(List<string> outbounds, AppConfig config, string xrayDir, IReadOnlyList<WarpEndpoint?>? warpNodes = null, bool useWarp = true)
         {
             lock (_lock)
             {
@@ -35,7 +35,7 @@ namespace CrimsonX.Services
                 ActiveOutbounds = new List<string>(outbounds);
                 ActiveWarpNodes = warpNodes?.ToList() ?? new List<WarpEndpoint?>();
                 var chains = ParseOutbounds(outbounds, "StartXray");
-                if (!XrayConfigWriter.Write(config, xrayDir, chains, warp: WarpService.CurrentPlan, nodeWarp: ActiveWarpNodes))
+                if (!XrayConfigWriter.Write(config, xrayDir, chains, warp: useWarp ? WarpService.CurrentPlan : null, nodeWarp: ActiveWarpNodes))
                 {
                     return false;
                 }

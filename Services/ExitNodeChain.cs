@@ -73,7 +73,7 @@ namespace CrimsonX.Services
             while ((DateTime.UtcNow - started).TotalMilliseconds < timeoutMs)
             {
                 if (IsPortFree(ProxyPort)) return;
-                try { await System.Threading.Tasks.Task.Delay(50); } catch { return; }
+                try { await System.Threading.Tasks.Task.Delay(50).ConfigureAwait(false); } catch { return; }
             }
         }
 

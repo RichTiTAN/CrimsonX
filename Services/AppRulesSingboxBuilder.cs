@@ -22,6 +22,7 @@ namespace CrimsonX.Services
         public List<object> RouteRules { get; } = new List<object>();
         public List<object> Outbounds  { get; } = new List<object>();
         public List<object> DnsRules   { get; } = new List<object>();
+        public List<object> CustomDnsRules { get; } = new List<object>();
 
         public List<object> ResolveRules { get; } = new List<object>();
         public List<object> RuleSets   { get; } = new List<object>();
@@ -50,6 +51,9 @@ namespace CrimsonX.Services
         private static readonly HashSet<string> NoMatchmakingRegionKeys =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "apex", "titanfall2", "marvelrivals", "iracing" };
 
+        internal static bool IsNoMatchmakingRegionKey(string? defaultKey)
+            => !string.IsNullOrWhiteSpace(defaultKey) && NoMatchmakingRegionKeys.Contains(defaultKey);
+
         public static AppRulesSingboxResult Build(AppConfig config, ISet<string> skipCustomKeys = null, string proxyTag = "proxy")
         {
             var result = new AppRulesSingboxResult();
@@ -77,7 +81,7 @@ namespace CrimsonX.Services
                 var namesArray = names.ToArray();
                 if (!string.IsNullOrWhiteSpace(rule.Region)
                     && rule.Region != "ALL"
-                    && !NoMatchmakingRegionKeys.Contains(rule.DefaultKey ?? "")
+                    && !IsNoMatchmakingRegionKey(rule.DefaultKey)
                     && RegionToRuleSet.TryGetValue(rule.Region.Trim(), out var ruleSetFile))
                 {
                     usedRuleSets.Add(ruleSetFile);
@@ -109,7 +113,9 @@ namespace CrimsonX.Services
                 result.RouteRules.Add(ProcessRouteRule(namesArray, "tcp", tcpOutbound));
                 result.RouteRules.Add(ProcessRouteRule(namesArray, "udp", udpOutbound));
                 string dnsServer = DnsServerFor(rule.TcpRouting, rule.UdpRouting, tcpOutbound, udpOutbound);
-                result.DnsRules.Add(ProcessDnsRule(namesArray, dnsServer));
+                object dnsRule = ProcessDnsRule(namesArray, dnsServer);
+                result.DnsRules.Add(dnsRule);
+                if (IsCustomDnsTag(dnsServer)) result.CustomDnsRules.Add(dnsRule);
                 result.ResolveRules.Add(ProcessResolveRule(namesArray, dnsServer));
                 var domains = rule.Domains != null
                     ? rule.Domains.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim()).ToArray()
@@ -130,12 +136,14 @@ namespace CrimsonX.Services
                         action = "route",
                         outbound = udpOutbound
                     });
-                    result.DnsRules.Add(new
+                    object domainDnsRule = new
                     {
                         domain_suffix = domains,
                         action = "route",
                         server = dnsServer
-                    });
+                    };
+                    result.DnsRules.Add(domainDnsRule);
+                    if (IsCustomDnsTag(dnsServer)) result.CustomDnsRules.Add(domainDnsRule);
                 }
             }
             foreach (var file in usedRuleSets)
@@ -190,6 +198,43 @@ namespace CrimsonX.Services
         private static bool IsDirectRouting(string routing)
             => string.Equals(routing, "Direct", StringComparison.OrdinalIgnoreCase);
 
+        private static bool IsCustomDnsTag(string server)
+            => !string.IsNullOrEmpty(server) && server.StartsWith("dns-custom-", StringComparison.Ordinal);
+
+        internal static object BuildCustomDnsServer(string tag, TunnelParseResult? tunnel)
+        {
+            AwgConfig.DnsServer? configured = tunnel?.DnsServers != null && tunnel.DnsServers.Count > 0
+                ? tunnel.DnsServers[0]
+                : null;
+            if (configured == null && tunnel?.Endpoint?["dns"] is JToken dnsToken)
+            {
+                var parsed = AwgConfig.ReadDnsServers(dnsToken.ToString(), out _);
+                if (parsed.Count > 0) configured = parsed[0];
+            }
+            if (configured != null && !string.IsNullOrWhiteSpace(configured.Host))
+            {
+                var server = new Dictionary<string, object>
+                {
+                    ["tag"] = "dns-" + tag,
+                    ["type"] = "udp",
+                    ["server"] = configured.Host,
+                    ["detour"] = tag
+                };
+                if (configured.Port > 0 && configured.Port != 53) server["server_port"] = configured.Port;
+                return server;
+            }
+            return new
+            {
+                tag = "dns-" + tag,
+                type = "https",
+                server = "8.8.8.8",
+                path = "/resolve",
+                headers = new { Host = "dns.google" },
+                tls = new { server_name = "dns.google" },
+                detour = tag
+            };
+        }
+
         internal static string DnsServerFor(string tcpRouting, string udpRouting, string tcpOutbound, string udpOutbound)
         {
             if (IsCustomRouting(tcpRouting) && tcpOutbound.StartsWith("custom-", StringComparison.Ordinal)) return "dns-" + tcpOutbound;
@@ -242,16 +287,7 @@ namespace CrimsonX.Services
                 result.CustomProxies.Add(new CustomOutboundProbe { Key = key, OutboundJson = outbound.ToString(Formatting.None) });
                 result.CustomTags[key] = tunnelTag;
                 result.CustomLabels[tunnelTag] = tunnel.Label;
-                result.DnsServers.Add(new
-                {
-                    tag     = "dns-" + tunnelTag,
-                    type    = "https",
-                    server  = "8.8.8.8",
-                    path    = "/resolve",
-                    headers = new { Host = "dns.google" },
-                    tls     = new { server_name = "dns.google" },
-                    detour  = tunnelTag
-                });
+                result.DnsServers.Add(BuildCustomDnsServer(tunnelTag, tunnel));
                 return tunnelTag;
             }
             if (!ConfigConverter.TrySingboxChain(raw, out var hops, out string label, out _) || hops.Count == 0)
@@ -285,16 +321,7 @@ namespace CrimsonX.Services
             });
             result.CustomTags[key] = tag;
             result.CustomLabels[tag] = label;
-            result.DnsServers.Add(new
-            {
-                tag     = "dns-" + tag,
-                type    = "https",
-                server  = "8.8.8.8",
-                path    = "/resolve",
-                headers = new { Host = "dns.google" },
-                tls     = new { server_name = "dns.google" },
-                detour  = tag
-            });
+            result.DnsServers.Add(BuildCustomDnsServer(tag, null));
             return tag;
         }
 

@@ -23,6 +23,7 @@ namespace CrimsonX.Services
         public string OutboundJson { get; set; } = "";
         public long PingMs { get; set; }
         public int StabilityPercent { get; set; }
+        public double JitterMs { get; set; }
     }
 
     public static class AppOptimizerService
@@ -38,6 +39,19 @@ namespace CrimsonX.Services
         private const int FallbackStabilityPercent = 80;
         private const int StabilityDurationMs = 10000;
         private const int StabilityIntervalMs = 250;
+        private const int FlowIntervalMs = 100;
+        private const double MaxJitterMs = 60;
+        private const double ExcellentJitterMs = 20;
+        private const int StrayLossAllowance = 1;
+        private const double UsableLossPercent = 2;
+        private const int UsableLossBurst = 1;
+        private const long QualityPingAllowanceMs = 80;
+
+        internal const int TierExcellent = 0;
+        internal const int TierGood = 1;
+        internal const int TierUsable = 2;
+        internal const int TierLimited = 3;
+        internal const int TierRejected = 4;
 
         internal const long MaxPingMs = 200;
         internal const int StabilityRejected = 0;
@@ -69,12 +83,7 @@ namespace CrimsonX.Services
 
             var collected = new List<ConfigTestResult>();
             var tried = new HashSet<string>(StringComparer.Ordinal);
-            AppOptimizeResult fallback = null;
-            long fallbackPing = long.MaxValue;
-            int fallbackRate = 0;
-            int fallbackOk = 0;
-            int fallbackSent = 0;
-            string fallbackPlace = "?";
+            QualityCandidate best = null;
             int sourceCount = Math.Max(1, main.ScanWorkerSourceCount + 1);
             int sourceIndex = -1;
             int sourcesRead = 0;
@@ -108,10 +117,11 @@ namespace CrimsonX.Services
 
             AppOptimizeResult TakeFallback()
             {
-                if (fallback == null) return null;
-                LogLine($"no config answered every probe - fell back to {fallbackPing} ms ({fallbackPlace}) at {fallbackRate}% stable ({fallbackOk}/{fallbackSent})");
+                if (best == null) return null;
+                LogLine($"best of {tried.Count} tested: {best.Ping} ms ({best.Place}) - tier {best.Tier}, " +
+                        $"{best.Rate}% ({best.Ok}/{best.Sent}), jitter {Math.Round(best.JitterMs)} ms{LargeDetail(best.LargeOk, best.LargeSent)}");
                 Report(1.0);
-                return fallback;
+                return best.Result;
             }
 
             async Task<bool> FetchFromSourceAsync()
@@ -210,10 +220,10 @@ namespace CrimsonX.Services
                         ? await ConfigTester.TestTcpStabilityAsync(
                             key, cfg, ct, StabilityDurationMs, StabilityIntervalMs, null, adapterIp)
                         : await ConfigTester.TestUdpStabilityAsync(
-                            key, cfg, ct, StabilityDurationMs, StabilityIntervalMs, null, adapterIp, stun: true);
+                            key, cfg, ct, StabilityDurationMs, FlowIntervalMs, null, adapterIp, stun: true, gameLike: true);
                     Report(Math.Min(0.95, 0.6 + 0.35 * tried.Count / (double)Math.Max(1, collected.Count)));
-                    int rank = StabilityRank(candidate, stability);
-                    if (rank == StabilityRejected) continue;
+                    int tier = QualityTier(candidate, stability);
+                    if (tier == TierRejected) continue;
                     string raw = string.IsNullOrWhiteSpace(candidate.Link) ? candidate.OutboundJson : candidate.Link;
                     string chained = raw;
                     if (alternate)
@@ -240,26 +250,39 @@ namespace CrimsonX.Services
                         carries = AppRulesCanCarry(cfg, raw);
                     }
                     if (!carries) continue;
-                    if (rank == StabilityPerfect)
+                    var quality = new QualityCandidate
                     {
-                        LogLine($"accepted {SortPing(candidate)} ms ({testingPlace}) - {(int)Math.Round(stability.SuccessRate * 100)}% stable ({stability.Ok}/{stability.Sent})");
-                        Report(1.0);
-                        return BuildResult(candidate, stability, chained);
+                        Tier = tier,
+                        Ping = SortPing(candidate),
+                        FlowPingMs = stability.AvgPingMs,
+                        Rate = (int)Math.Round(stability.SuccessRate * 100),
+                        Ok = stability.Ok,
+                        Sent = stability.Sent,
+                        JitterMs = stability.JitterMs,
+                        LargeOk = stability.LargeOk,
+                        LargeSent = stability.LargeSent,
+                        Place = testingPlace,
+                        Result = BuildResult(candidate, stability, chained)
+                    };
+                    bool wins = IsBetter(quality, best);
+                    if (wins) best = quality;
+                    if (tier >= TierUsable)
+                    {
+                        LogLine($"{quality.Ping} ms ({testingPlace}) sits at tier {tier} - " +
+                                $"jitter {Math.Round(stability.JitterMs)} ms{LargeDetail(quality.LargeOk, quality.LargeSent)}");
                     }
-                    if (SortPing(candidate) < fallbackPing)
+                    if (tier == TierExcellent && wins)
                     {
-                        fallback = BuildResult(candidate, stability, chained);
-                        fallbackPing = SortPing(candidate);
-                        fallbackRate = (int)Math.Round(stability.SuccessRate * 100);
-                        fallbackOk = stability.Ok;
-                        fallbackSent = stability.Sent;
-                        fallbackPlace = testingPlace;
+                        LogLine($"accepted {quality.Ping} ms ({testingPlace}) - tier 0, {quality.Rate}% ({quality.Ok}/{quality.Sent}), " +
+                                $"jitter {Math.Round(stability.JitterMs)} ms{LargeDetail(quality.LargeOk, quality.LargeSent)}");
+                        Report(1.0);
+                        return quality.Result;
                     }
                 }
 
                 if (collected.Count >= WorkingGoal)
                 {
-                    LogLine($"no stable config in {collected.Count}, abandoned");
+                    LogLine($"no tier 0 config in {collected.Count}, using the best tested");
                     return TakeFallback();
                 }
 
@@ -267,7 +290,7 @@ namespace CrimsonX.Services
                 {
                     LogLine(collected.Count == 0
                         ? $"no working config found ({sourcesRead} source(s) read)"
-                        : $"no stable config in {collected.Count} found");
+                        : $"no tier 0 config in {collected.Count} found, using the best tested");
                     return TakeFallback();
                 }
             }
@@ -310,13 +333,62 @@ namespace CrimsonX.Services
 
         public static int StabilityRank(ConfigTestResult candidate, UdpStabilityResult stability)
         {
-            if (candidate == null || stability == null || !stability.HasSamples || stability.Ok == 0) return StabilityRejected;
+            int tier = QualityTier(candidate, stability);
+            if (tier <= TierGood) return StabilityPerfect;
+            return tier == TierRejected ? StabilityRejected : StabilityFallback;
+        }
+
+        internal sealed class QualityCandidate
+        {
+            public int Tier;
+            public long Ping;
+            public long FlowPingMs;
+            public int Rate;
+            public int Ok;
+            public int Sent;
+            public double JitterMs;
+            public int LargeOk;
+            public int LargeSent;
+            public string Place = "?";
+            public AppOptimizeResult Result;
+        }
+
+        internal static int QualityTier(ConfigTestResult candidate, UdpStabilityResult stability)
+        {
+            if (candidate == null || stability == null || !stability.HasSamples || stability.Ok == 0) return TierRejected;
             long basePing = candidate.UdpPing > 0 ? candidate.UdpPing : candidate.Ping;
-            if (basePing <= 0 || stability.AvgPingMs <= 0) return StabilityRejected;
-            if (stability.AvgPingMs > basePing + PingToleranceMs) return StabilityRejected;
+            if (basePing <= 0 || stability.AvgPingMs <= 0) return TierRejected;
+            if (stability.AvgPingMs > basePing + PingToleranceMs) return TierRejected;
+            int lost = stability.Sent - stability.Ok;
             int rate = (int)Math.Round(stability.SuccessRate * 100);
-            if (stability.Ok == stability.Sent && rate >= MinStabilityPercent) return StabilityPerfect;
-            return rate >= FallbackStabilityPercent ? StabilityFallback : StabilityRejected;
+            bool gameSized = stability.LargeSent == 0 || stability.LargeOk > 0;
+            bool noBurst = stability.MaxLossBurst <= UsableLossBurst;
+            if (lost == 0 && stability.JitterMs <= ExcellentJitterMs && gameSized) return TierExcellent;
+            if (lost <= StrayLossAllowance && noBurst && stability.JitterMs <= MaxJitterMs && gameSized) return TierGood;
+            if (gameSized && stability.LossPercent <= UsableLossPercent && noBurst) return TierUsable;
+            if (rate >= FallbackStabilityPercent) return TierLimited;
+            return TierRejected;
+        }
+
+        internal static bool IsBetter(QualityCandidate challenger, QualityCandidate current)
+        {
+            if (challenger == null) return false;
+            if (current == null) return true;
+            int gap = challenger.Tier - current.Tier;
+            if (gap <= -2) return true;
+            if (gap >= 2) return false;
+            if (gap < 0) return challenger.Ping <= current.Ping + QualityPingAllowanceMs;
+            if (gap > 0) return challenger.Ping + QualityPingAllowanceMs < current.Ping;
+            if (challenger.Ping != current.Ping) return challenger.Ping < current.Ping;
+            return challenger.FlowPingMs < current.FlowPingMs;
+        }
+
+        private static string LargeDetail(int largeOk, int largeSent)
+        {
+            if (largeSent == 0) return "";
+            return largeOk > 0
+                ? $", {largeOk}/{largeSent} large datagrams"
+                : ", no 1200 byte datagram got through";
         }
 
         internal static bool AppRulesCanCarry(AppConfig cfg, string raw)
@@ -392,7 +464,8 @@ namespace CrimsonX.Services
                 Label = AppRulesSingboxBuilder.LabelOf(raw),
                 OutboundJson = candidate.OutboundJson,
                 PingMs = candidate.UdpPing > 0 ? candidate.UdpPing : candidate.Ping,
-                StabilityPercent = (int)Math.Round(stability.SuccessRate * 100)
+                StabilityPercent = (int)Math.Round(stability.SuccessRate * 100),
+                JitterMs = Math.Round(stability.JitterMs)
             };
         }
     }

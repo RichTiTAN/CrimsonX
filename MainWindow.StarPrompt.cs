@@ -38,6 +38,11 @@ public partial class MainWindow
     private void OnStarPromptTick()
     {
         if (_cfg.HideStarPrompt) return;
+        if (_starPromptDismissed)
+        {
+            _starPromptTimer?.Stop();
+            return;
+        }
         if (!_state.IsConnected)
         {
             _starPromptSeconds = 0;
@@ -85,6 +90,7 @@ public partial class MainWindow
     {
         _starPromptShown = false;
         _starPromptDismissed = true;
+        _starPromptTimer?.Stop();
         HideStarPrompt();
         try
         {
@@ -100,6 +106,7 @@ public partial class MainWindow
     {
         _starPromptShown = false;
         _starPromptDismissed = true;
+        _starPromptTimer?.Stop();
         HideStarPrompt();
     }
 
@@ -107,6 +114,7 @@ public partial class MainWindow
     {
         _starPromptShown = false;
         _starPromptDismissed = true;
+        _starPromptTimer?.Stop();
         _cfg.HideStarPrompt = true;
         RequestConfigSave();
         HideStarPrompt();

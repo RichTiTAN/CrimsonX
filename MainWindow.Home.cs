@@ -49,6 +49,7 @@ public partial class MainWindow
     private void StartUiStallWatch()
     {
         if (_uiStallTimer != null) return;
+        if (!(MainWindow.Instance?.Config?.DebugMode ?? false)) return;
         _uiStallLast = DateTime.UtcNow;
         _uiStallTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _uiStallTimer.Tick += (s, e) =>
@@ -262,9 +263,16 @@ public partial class MainWindow
 
     private void StartStatusTimer()
     {
+        if (CrimsonX.Helpers.MotionService.IsPaused)
+        {
+            double target = System.Math.Clamp(_statusTargetPercent, 0, 100);
+            _statusShownPercent = target;
+            if (_statusValue != null) _statusValue.Text = ((int)System.Math.Round(target)) + "%";
+            return;
+        }
         if (_statusTimer == null)
         {
-            _statusTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            _statusTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
             _statusTimer.Tick += (s, e) => TickStatusText();
         }
         if (!_statusTimer.IsEnabled) _statusTimer.Start();
@@ -279,6 +287,13 @@ public partial class MainWindow
     {
         if (_statusValue == null) return;
         double target = System.Math.Clamp(_statusTargetPercent, 0, 100);
+        if (CrimsonX.Helpers.MotionService.IsPaused)
+        {
+            _statusShownPercent = target;
+            _statusValue.Text = ((int)System.Math.Round(target)) + "%";
+            StopStatusTimer();
+            return;
+        }
         _statusShownPercent = CrimsonX.Services.ConnectPhaseUi.Approach(_statusShownPercent, target);
         _statusValue.Text = ((int)System.Math.Round(_statusShownPercent)) + "%";
         if (_statusPhase != CrimsonX.Services.StatusKind.ComingUp || System.Math.Abs(_statusShownPercent - target) < 0.5)
@@ -296,6 +311,8 @@ public partial class MainWindow
         _netDiag.StartStatsPolling(() => _state.IsConnected);
     }
 
+    private CrimsonX.Services.StatsSnapshot? _lastStatsSnapshot;
+
     private void OnStatsUpdated(CrimsonX.Services.StatsSnapshot snap)
     {
         _state.SessionDataBytes += snap.DiffUpBytes + snap.DiffDnBytes;
@@ -306,10 +323,13 @@ public partial class MainWindow
                 : $"{(long)(_state.SessionDataBytes / 1024.0)} KB";
         Dispatcher.UIThread.Post(() =>
         {
+            _lastStatsSnapshot = snap;
             if (lblTotalData      != null) lblTotalData.Text      = tot;
             if (lblDownloadSpeed  != null) lblDownloadSpeed.Text  = snap.SpeedDn;
             if (lblUploadSpeed    != null) lblUploadSpeed.Text    = snap.SpeedUp;
-            DrawGraph(snap.UpHistory, snap.DnHistory);
+            var readoutBar = this.FindControl<global::Avalonia.Controls.StackPanel>("panReadouts");
+            if (WindowState != global::Avalonia.Controls.WindowState.Minimized && readoutBar?.IsEffectivelyVisible == true)
+                DrawGraph(snap.UpHistory, snap.DnHistory);
         });
     }
 
@@ -322,6 +342,11 @@ public partial class MainWindow
     private global::Avalonia.Threading.DispatcherTimer? _graphAnimTimer;
     private global::Avalonia.Threading.DispatcherTimer? _sparkHideTimer;
     private bool _sparkFoldWanted;
+    private bool _graphAnimationPaused;
+    private bool _homeTabActive = true;
+    private const bool GraphSlideEnabled = true;
+    private const double GraphSlideFps = 18.0;
+    private const int GraphSlideMs = 1500;
     private DateTime _graphAnimStartTime;
     private double _graphAnimStep;
     private global::Avalonia.Media.TranslateTransform? _graphUpTransform;
@@ -374,12 +399,12 @@ public partial class MainWindow
         {
             if (_graphAnimTimer == null)
             {
-                _graphAnimTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+                _graphAnimTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000.0 / GraphSlideFps) };
                 _graphAnimTimer.Tick += (s, e) =>
                 {
                     double elapsed = (DateTime.UtcNow - _graphAnimStartTime).TotalMilliseconds;
-                    bool   finished = elapsed >= 1000;
-                    double x        = finished ? -_graphAnimStep : -_graphAnimStep * (elapsed / 1000.0);
+                    bool   finished = elapsed >= GraphSlideMs;
+                    double x        = finished ? -_graphAnimStep : -_graphAnimStep * (elapsed / GraphSlideMs);
                     if (_graphUpTransform != null) _graphUpTransform.X = x;
                     if (_graphDnTransform != null) _graphDnTransform.X = x;
                     if (finished) _graphAnimTimer.Stop();
@@ -387,10 +412,36 @@ public partial class MainWindow
             }
             _graphAnimStartTime = DateTime.UtcNow;
             _graphAnimStep      = step;
+            if (!GraphSlideEnabled || _graphAnimationPaused || !IsActive || WindowState == global::Avalonia.Controls.WindowState.Minimized)
+            {
+                if (_graphUpTransform != null) _graphUpTransform.X = -_graphAnimStep;
+                if (_graphDnTransform != null) _graphDnTransform.X = -_graphAnimStep;
+                _graphAnimTimer.Stop();
+                return;
+            }
             if (_graphUpTransform != null) _graphUpTransform.X = 0;
             if (_graphDnTransform != null) _graphDnTransform.X = 0;
             _graphAnimTimer.Start();
         }
+    }
+
+    internal void SetGraphAnimationPaused(bool paused)
+    {
+        _graphAnimationPaused = paused;
+        if (!paused) return;
+        _graphAnimTimer?.Stop();
+        double x = -_graphAnimStep;
+        if (_graphUpTransform != null) _graphUpTransform.X = x;
+        if (_graphDnTransform != null) _graphDnTransform.X = x;
+    }
+
+    internal void RedrawLastGraph()
+    {
+        var snap = _lastStatsSnapshot;
+        if (snap == null) return;
+        if (WindowState == global::Avalonia.Controls.WindowState.Minimized) return;
+        if (!_cfg.PauseAllAnimations) SetGraphAnimationPaused(false);
+        DrawGraph(snap.UpHistory, snap.DnHistory);
     }
 
     internal void SetSparklinesVisible(bool show)
@@ -414,6 +465,11 @@ public partial class MainWindow
         }
         dn.Width = 0;
         up.Width = 0;
+        if (CrimsonX.Helpers.MotionService.IsPaused)
+        {
+            OnSparkHideTick(null, EventArgs.Empty);
+            return;
+        }
         _sparkHideTimer ??= new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
         _sparkHideTimer.Tick -= OnSparkHideTick;
         _sparkHideTimer.Tick += OnSparkHideTick;

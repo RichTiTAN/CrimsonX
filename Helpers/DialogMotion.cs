@@ -35,21 +35,25 @@ namespace CrimsonX.Helpers
             if (Tracked.TryGetValue(window, out _)) return;
             var state = new State();
             Tracked.Add(window, state);
-            window.Opacity = 0;
-            window.Transitions = new Transitions
+            window.Opacity = MotionService.IsPaused ? 1 : 0;
+            if (!MotionService.IsPaused)
             {
-                new DoubleTransition
+                window.Transitions = new Transitions
                 {
-                    Property = Visual.OpacityProperty,
-                    Duration = FadeDuration,
-                    Easing = new CubicEaseOut()
-                }
-            };
-            window.Opened += (_, _) => window.Opacity = 1;
+                    new DoubleTransition
+                    {
+                        Property = Visual.OpacityProperty,
+                        Duration = FadeDuration,
+                        Easing = new CubicEaseOut()
+                    }
+                };
+                window.Opened += (_, _) => window.Opacity = 1;
+            }
             window.Closing += (_, e) =>
             {
                 if (state.AllowClose) return;
                 if (e.Cancel) return;
+                if (MotionService.IsPaused) return;
                 e.Cancel = true;
                 _ = FadeOutAndClose(window, state, null);
             };
@@ -63,6 +67,12 @@ namespace CrimsonX.Helpers
                 return;
             }
             if (state.Closing || state.AllowClose) return;
+            if (MotionService.IsPaused)
+            {
+                state.AllowClose = true;
+                window.Close(result);
+                return;
+            }
             if (!window.IsVisible)
             {
                 state.AllowClose = true;
@@ -75,6 +85,12 @@ namespace CrimsonX.Helpers
         private static async Task FadeOutAndClose(Window window, State state, object? result)
         {
             if (state.Closing) return;
+            if (MotionService.IsPaused)
+            {
+                state.AllowClose = true;
+                window.Close(result);
+                return;
+            }
             state.Closing = true;
             window.Opacity = 0;
             await Task.Delay(FadeDuration + TimeSpan.FromMilliseconds(30));
