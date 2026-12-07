@@ -98,6 +98,10 @@ namespace CrimsonX.Models
 
         public bool EnableWarp { get; set; } = false;
         public string WarpProtocol { get; set; } = "masque-h2";
+        public string WarpFamily { get; set; } = "dual";
+        public bool WarpFamilyChosen { get; set; } = false;
+        public bool WarpSniCustom { get; set; } = false;
+        public string WarpSni { get; set; } = "";
 
         public bool EnableLoadBalanceAdapters { get; set; } = false;
 
@@ -138,9 +142,11 @@ namespace CrimsonX.Models
         [JsonIgnore]
         public bool IsDummyRuntime { get; set; }
 
+        public AppConfig Clone() => (AppConfig)MemberwiseClone();
+
         public AppConfig CreateDummyRuntimeConfig()
         {
-            var copy = (AppConfig)MemberwiseClone();
+            var copy = Clone();
             copy.IsDummyRuntime = true;
             copy.EnableUpstreamDoh = false;
             copy.EnableCustomConfigs = false;

@@ -782,7 +782,13 @@ namespace CrimsonX.Localization
 
         public static string AdapterBinding     => IsPersian ? "اتصال به آداپتور" : "BIND ADAPTER";
 
-        public static string WarpProtocolLabel  => "WARP";
+        public static string WarpProtocolLabel  => IsPersian ? "پروتکل" : "PROTOCOL";
+
+        public static string WarpSettings       => IsPersian ? "تنظیمات WARP" : "WARP SETTINGS";
+
+        public static string WarpSniLabel       => IsPersian ? "SNI سفارشی" : "CUSTOM SNI";
+
+        public static string WarpFamilyLabel    => IsPersian ? "نسخه IP" : "IP VERSION";
 
         public static string OverlayScanAdapters => IsPersian ? "اسکن آداپتورها" : "SCAN ADAPTERS";
         public static string ScanAdapters       => IsPersian ? "اسکن"            : "SCAN";
@@ -1198,6 +1204,10 @@ namespace CrimsonX.Localization
 
         public static string ToastWarpConnectionLost => IsPersian ? "اتصال Cloudflare WARP قطع شد." : "Cloudflare WARP connection was lost.";
 
+        public static string ToastWarpIpv6Unreachable => IsPersian
+            ? "IPv6 روی این شبکه در دسترس نیست؛ WARP برای این اتصال از هر دو نسخه استفاده می کند."
+            : "IPv6 is not reachable on this network; Cloudflare WARP is using both stacks for this connection.";
+
         public static string ToastIpsecWarpFallback => IsPersian ? "IKEv2 نتوانست از WARP استفاده کند؛ این بار مستقیم تلاش می شود." : "IKEv2 could not use WARP; retrying directly.";
 
         // ── Tooltips ──
@@ -1209,6 +1219,18 @@ namespace CrimsonX.Localization
         public static string TtWarpProtocol => IsPersian
             ? "پروتکل اتصال Aether به Cloudflare WARP را انتخاب می کند. MASQUE HTTP/2 پیش فرض است."
             : "Chooses the protocol Aether uses to reach Cloudflare WARP. MASQUE HTTP/2 is the default.";
+
+        public static string TtWarpSettings => IsPersian
+            ? "پروتکل، SNI و نسخه IP که Aether برای رسیدن به Cloudflare WARP استفاده می کند."
+            : "The protocol, SNI and IP version Aether uses to reach Cloudflare WARP.";
+
+        public static string TtWarpSni => IsPersian
+            ? "نامی که دست دادن MASQUE در ClientHello می فرستد. پیش فرض خود Aether یعنی www.cloudflare.com روی برخی شبکه ها مسدود است؛ این برنامه chatgpt.com می فرستد. روشن کنید تا نام دیگری بدهید."
+            : "The name the MASQUE handshakes put in their ClientHello. Aether's own default, www.cloudflare.com, is blocked on some networks; CrimsonX sends chatgpt.com instead. Turn this on to send a name of your own.";
+
+        public static string TtWarpFamily => IsPersian
+            ? "IPv4، IPv6 یا هر دو. با آداپتور مقید، IPv6 نشانی IPv6 همان آداپتور را مقید می کند و آداپتوری که IPv6 ندارد هر دو نسخه را روی IPv4 اسکن می کند."
+            : "IPv4, IPv6, or both. With an adapter bound, IPv6 binds that adapter's IPv6 address; an adapter without one scans both stacks over its IPv4 address.";
 
         public static string TtLbPolicy         => IsPersian ? "کنترل نحوه توزیع اتصالات توسط Xray بین پروکسی های شما." : "Controls how Xray distributes connections across your proxy nodes.";
 

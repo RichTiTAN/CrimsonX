@@ -25,12 +25,17 @@ namespace CrimsonX.Services
             args.AddRange(new[]
             {
                 "--scan", "balanced",
-                endpoint.Family == "v6" ? "-6" : "-4",
-                "--quick-reconnect",
+                endpoint.Family == "v6" ? "-6" : endpoint.Family == "dual" ? "--dual" : "-4",
+                endpoint.Family == "v6" ? "--no-quick-reconnect" : "--quick-reconnect",
                 "--bind", endpoint.SocksHostPort,
                 "--config", "aether.toml",
                 "--log-level", "info"
             });
+            if (WarpProtocols.UsesMasque(protocol) && WarpProtocols.IsValidSni(endpoint.Sni))
+            {
+                args.Add("--masque-sni");
+                args.Add(endpoint.Sni.Trim());
+            }
             if (!string.IsNullOrWhiteSpace(endpoint.UpstreamUrl))
             {
                 args.Add("--upstream");
@@ -88,7 +93,6 @@ namespace CrimsonX.Services
             {
                 if (endpoint.ShimPort <= 0 || endpoint.IsDefault) continue;
                 string inboundTag = "warp-shim-in-" + endpoint.Tag;
-                string outboundTag = "warp-shim-out-" + endpoint.Tag;
                 inbounds.Add(new JObject
                 {
                     ["tag"] = inboundTag,
@@ -97,19 +101,23 @@ namespace CrimsonX.Services
                     ["protocol"] = "socks",
                     ["settings"] = new JObject { ["auth"] = "noauth", ["udp"] = true }
                 });
-                outbounds.Add(new JObject
+                string v4 = SourceOf(endpoint, false);
+                string v6 = SourceOf(endpoint, true);
+                if (v4.Length > 0 && v6.Length > 0)
                 {
-                    ["tag"] = outboundTag,
-                    ["protocol"] = "freedom",
-                    ["settings"] = new JObject(),
-                    ["sendThrough"] = endpoint.AdapterIp
-                });
-                rules.Add(new JObject
+                    string v4Tag = "warp-shim-v4-" + endpoint.Tag;
+                    string v6Tag = "warp-shim-v6-" + endpoint.Tag;
+                    outbounds.Add(Freedom(v4Tag, v4));
+                    outbounds.Add(Freedom(v6Tag, v6));
+                    rules.Add(Rule(inboundTag, v6Tag, "::/0"));
+                    rules.Add(Rule(inboundTag, v4Tag, ""));
+                }
+                else
                 {
-                    ["type"] = "field",
-                    ["inboundTag"] = new JArray(inboundTag),
-                    ["outboundTag"] = outboundTag
-                });
+                    string outboundTag = "warp-shim-out-" + endpoint.Tag;
+                    outbounds.Add(Freedom(outboundTag, v4.Length > 0 ? v4 : v6));
+                    rules.Add(Rule(inboundTag, outboundTag, ""));
+                }
             }
             return new JObject
             {
@@ -129,6 +137,34 @@ namespace CrimsonX.Services
             string? directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             File.WriteAllText(path, document.ToString(Formatting.Indented), new UTF8Encoding(false));
+        }
+
+        internal static string SourceOf(WarpEndpoint endpoint, bool wantV6)
+        {
+            string exact = wantV6 ? endpoint.AdapterIp6 : endpoint.AdapterIp4;
+            if (exact.Length > 0) return exact;
+            bool adapterIsV6 = endpoint.AdapterIp.Contains(':');
+            return adapterIsV6 == wantV6 ? endpoint.AdapterIp : "";
+        }
+
+        private static JObject Freedom(string tag, string source) => new JObject
+        {
+            ["tag"] = tag,
+            ["protocol"] = "freedom",
+            ["settings"] = new JObject(),
+            ["sendThrough"] = source
+        };
+
+        private static JObject Rule(string inboundTag, string outboundTag, string ip)
+        {
+            var rule = new JObject
+            {
+                ["type"] = "field",
+                ["inboundTag"] = new JArray(inboundTag),
+                ["outboundTag"] = outboundTag
+            };
+            if (ip.Length > 0) rule["ip"] = new JArray(ip);
+            return rule;
         }
     }
 }

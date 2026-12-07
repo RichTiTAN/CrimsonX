@@ -15,6 +15,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using CrimsonX.Models;
@@ -63,11 +64,22 @@ namespace CrimsonX.Services
 
         private static Process? _shimProcess;
 
+        private static readonly ConcurrentQueue<string> ShimTail = new();
+
+        private static readonly object StreamSync = new();
+
         private static WarpPlan? _currentPlan;
 
         private static bool _stopping;
 
+        private static volatile bool _verbose;
+
         private static int _generation;
+
+        private static void WarpDetail(string message)
+        {
+            if (_verbose) SimpleLogger.Log(message);
+        }
 
         private sealed class AetherRuntime
         {
@@ -80,6 +92,10 @@ namespace CrimsonX.Services
             public readonly ConcurrentQueue<string> Tail = new();
 
             public string AetherPath = "";
+
+            public volatile bool Ready;
+
+            public StreamWriter? Log;
         }
 
         public static WarpPlan? CurrentPlan
@@ -101,12 +117,17 @@ namespace CrimsonX.Services
 
         public static async Task<WarpPlan> StartAsync(AppConfig? config, CancellationToken ct = default)
         {
+            _verbose = config?.DebugMode == true;
+            config = await ApplyIpv6PreflightAsync(config, ct).ConfigureAwait(false);
             var plan = WarpPlanBuilder.Build(config);
             if (!plan.Active)
             {
                 StopAll();
                 return plan;
             }
+
+            if (plan.FallbackReason == "family")
+                SimpleLogger.Log("[WARP] IPv6 was asked for, but the picked adapter has no IPv6 address; both stacks are scanned over its IPv4 address instead.");
 
             StopAll();
             string aether = AppPath(@"Data\aether\aether.exe");
@@ -119,6 +140,8 @@ namespace CrimsonX.Services
             {
                 endpoint.InstanceDir = AppPath(Path.Combine("Data", "aether", "instances", endpoint.InstanceKey));
             }
+
+            DescribePlan(plan);
 
             WarpStartException? last = null;
             for (int attempt = 0; attempt <= StartRetries; attempt++)
@@ -140,14 +163,16 @@ namespace CrimsonX.Services
                         StartShim(plan, xray);
 
                     var endpoints = plan.StartNow.Count > 0 ? plan.StartNow : plan.Endpoints;
-                    var starts = new List<Task>();
+                    var required = new List<Task>();
                     foreach (var endpoint in endpoints)
                     {
                         ct.ThrowIfCancellationRequested();
-                        bool mandatory = ReferenceEquals(endpoint, plan.Default);
-                        starts.Add(StartOneAsync(endpoint, plan.Protocol, aether, generation, mandatory, ct));
+                        bool mandatory = plan.Default == null || ReferenceEquals(endpoint, plan.Default);
+                        var start = StartOneAsync(endpoint, plan.Protocol, aether, generation, mandatory, ct);
+                        if (mandatory) required.Add(start);
+                        else _ = start;
                     }
-                    await Task.WhenAll(starts).ConfigureAwait(false);
+                    await Task.WhenAll(required).ConfigureAwait(false);
 
                     lock (Sync) _currentPlan = plan;
                     TunnelResolver.WarpDoh = ResolveThroughWarp;
@@ -288,6 +313,7 @@ namespace CrimsonX.Services
 
             string path = AppPath(@"Data\aether\runtime\shim.json");
             WarpShim.Write(WarpShim.BuildConfig(plan), path);
+            WarpDetail($"[WARP] shim config {path}{ShimSources(plan)}");
             var psi = new ProcessStartInfo
             {
                 FileName = xray,
@@ -302,8 +328,8 @@ namespace CrimsonX.Services
             psi.ArgumentList.Add(path);
 
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            process.OutputDataReceived += (_, e) => { _ = e.Data; };
-            process.ErrorDataReceived += (_, e) => { _ = e.Data; };
+            process.OutputDataReceived += (_, e) => OnShimLine(e.Data);
+            process.ErrorDataReceived += (_, e) => OnShimLine(e.Data);
             process.Start();
             try { JobManager.AddProcess(process); } catch (Exception ex) { SimpleLogger.Log(ex); }
             process.BeginOutputReadLine();
@@ -357,7 +383,7 @@ namespace CrimsonX.Services
             Directory.CreateDirectory(endpoint.InstanceDir);
             if (!HasLiveRuntime(endpoint))
                 StartAetherProcess(endpoint, protocol, aether, generation);
-            await WaitPortAsync(endpoint.SocksPort, ReadyTimeoutMs, ct).ConfigureAwait(false);
+            await WaitReadyAsync(endpoint, ct).ConfigureAwait(false);
         }
 
         private static async Task VerifyEndpointAsync(WarpEndpoint endpoint, int generation, CancellationToken ct)
@@ -434,6 +460,7 @@ namespace CrimsonX.Services
             foreach (string arg in WarpCommand.Build(endpoint, protocol))
                 psi.ArgumentList.Add(arg);
             psi.Environment["AETHER_MASQUE_MTU"] = MasqueMtu.ToString();
+            WarpDetail($"[WARP] {endpoint.Tag} aether argv: {string.Join(' ', psi.ArgumentList)} (run in {endpoint.InstanceDir})");
 
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
             var runtime = new AetherRuntime
@@ -441,7 +468,8 @@ namespace CrimsonX.Services
                 Endpoint = endpoint,
                 Process = process,
                 Generation = generation,
-                AetherPath = aether
+                AetherPath = aether,
+                Log = _verbose ? OpenWarpLog(endpoint.Tag) : null
             };
             process.OutputDataReceived += (_, e) => OnAetherLine(runtime, e.Data);
             process.ErrorDataReceived += (_, e) => OnAetherLine(runtime, e.Data);
@@ -471,12 +499,17 @@ namespace CrimsonX.Services
                     using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
                     string trace = await client.GetStringAsync(TraceUrl, ct).ConfigureAwait(false);
                     if (trace.IndexOf("warp=on", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        SimpleLogger.Log($"[WARP] {endpoint.Tag}: probe {attempt}/{ProbeAttempts} warp=on{TraceField(trace, "ip=")}{TraceField(trace, "colo=")}");
                         return;
+                    }
                     last = new Exception("the trace did not report warp=on");
+                    WarpDetail($"[WARP] {endpoint.Tag}: probe {attempt}/{ProbeAttempts} answered without warp=on{TraceField(trace, "ip=")}");
                 }
                 catch (Exception ex)
                 {
                     if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+                    WarpDetail($"[WARP] {endpoint.Tag}: probe {attempt}/{ProbeAttempts} failed: {ex.Message}");
                     last = ex;
                 }
                 if (attempt < ProbeAttempts)
@@ -485,6 +518,7 @@ namespace CrimsonX.Services
                     catch (OperationCanceledException) { throw; }
                 }
             }
+            SimpleLogger.Log($"[WARP] {endpoint.Tag}: probe failed after {ProbeAttempts} attempts: {last?.Message}");
             throw new WarpStartException(
                 "Cloudflare WARP could not connect. Check your connection or turn WARP off and try again.",
                 last ?? new Exception("warp probe failed"))
@@ -510,25 +544,98 @@ namespace CrimsonX.Services
             return false;
         }
 
-        private static async Task WaitPortAsync(int port, int timeoutMs, CancellationToken ct)
+        internal static Func<string, CancellationToken, Task<bool>> Ipv6Probe { get; set; } = Ipv6ReachableAsync;
+
+        private static readonly string[] Ipv6ProbeTargets = { "2606:4700:4700::1111", "2001:4860:4860::8888" };
+
+        internal static async Task<AppConfig?> ApplyIpv6PreflightAsync(AppConfig? config, CancellationToken ct)
         {
-            var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            if (config == null || !config.EnableWarp) return config;
+            if (!string.Equals(WarpProtocols.ResolveFamily(config), "v6", StringComparison.Ordinal)) return config;
+
+            bool bound = config.EnableAdapterBinding && !string.IsNullOrWhiteSpace(config.SelectedAdapterIp);
+            AdapterBinding binding = bound ? AdapterBindings.ResolveSelected(config) : AdapterBinding.Empty;
+            if (bound && binding.Ipv6.Length == 0) return config;
+
+            string source = binding.Ipv6;
+            if (await Ipv6Probe(source, ct).ConfigureAwait(false)) return config;
+
+            var downgraded = config.Clone();
+            downgraded.WarpFamily = WarpProtocols.DefaultFamily;
+            downgraded.WarpFamilyChosen = false;
+            SimpleLogger.Log($"[WARP] IPv6 was selected but{(source.Length == 0 ? " the default route" : " " + source)} cannot reach IPv6; using both stacks for this connection.");
+            MainWindow.Instance?.ShowToast(AppStrings.ToastWarpIpv6Unreachable, ToastKind.Info);
+            return downgraded;
+        }
+
+        private static async Task<bool> Ipv6ReachableAsync(string source, CancellationToken ct)
+        {
+            IPAddress? bind = null;
+            if (source.Length > 0 && !IPAddress.TryParse(source, out bind)) return false;
+            if (bind != null && bind.AddressFamily != AddressFamily.InterNetworkV6) bind = null;
+            foreach (string target in Ipv6ProbeTargets)
+            {
+                if (!IPAddress.TryParse(target, out var address)) continue;
+                try
+                {
+                    using var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    if (bind != null) socket.Bind(new IPEndPoint(bind, 0));
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(3000);
+                    await socket.ConnectAsync(new IPEndPoint(address, 443), timeout.Token).ConfigureAwait(false);
+                    SimpleLogger.Log($"[WARP] IPv6 preflight: reached {target}{(bind == null ? "" : " from " + bind)}.");
+                    return true;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    WarpDetail($"[WARP] IPv6 preflight: {target} failed ({ex.Message}).");
+                }
+            }
+            return false;
+        }
+
+        internal static bool IsTunnelReadyLine(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return false;
+            return line.Contains("tunnel validated", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("socks5 server listening", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static int ReadyCeiling(string? family)
+            => string.Equals(family, "v4", StringComparison.OrdinalIgnoreCase) ? ReadyTimeoutMs : 150000;
+
+        private static AetherRuntime? RuntimeFor(WarpEndpoint endpoint)
+        {
+            lock (Sync) return Runtimes.FirstOrDefault(runtime => ReferenceEquals(runtime.Endpoint, endpoint));
+        }
+
+        private static async Task WaitReadyAsync(WarpEndpoint endpoint, CancellationToken ct)
+        {
+            int ceiling = ReadyCeiling(endpoint.Family);
+            var watch = Stopwatch.StartNew();
+            var deadline = DateTime.UtcNow.AddMilliseconds(ceiling);
             while (DateTime.UtcNow < deadline)
             {
                 ct.ThrowIfCancellationRequested();
-                using var client = new TcpClient();
-                try
+                if (!HasLiveRuntime(endpoint))
                 {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    timeout.CancelAfter(500);
-                    await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token).ConfigureAwait(false);
-                    if (client.Connected) return;
+                    SimpleLogger.Log($"[WARP] {endpoint.Tag}: aether exited before the tunnel came up{TailText(endpoint.Tag)}");
+                    throw new WarpStartException("Cloudflare WARP could not start. Check your connection or turn WARP off and try again.")
+                    {
+                        Detail = TailText(endpoint.Tag)
+                    };
                 }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
-                catch { }
+                var runtime = RuntimeFor(endpoint);
+                if (runtime != null && runtime.Ready && WaitPort(endpoint.SocksPort, 300))
+                {
+                    SimpleLogger.Log($"[WARP] {endpoint.Tag}: tunnel validated after {watch.Elapsed.TotalSeconds:0.0}s (aether log)");
+                    return;
+                }
                 await Task.Delay(150, ct).ConfigureAwait(false);
             }
-            throw new WarpStartException("Cloudflare WARP did not start in time.");
+            SimpleLogger.Log($"[WARP] {endpoint.Tag}: no validated tunnel within {ceiling / 1000}s{ShimText()}{TailText(endpoint.Tag)}");
+            throw new WarpStartException("Cloudflare WARP did not start in time.") { Detail = ShimText() + TailText(endpoint.Tag) };
         }
 
         private static void OnAetherLine(AetherRuntime runtime, string? line)
@@ -537,10 +644,13 @@ namespace CrimsonX.Services
             string text = line.Trim();
             while (runtime.Tail.Count >= 40) runtime.Tail.TryDequeue(out _);
             runtime.Tail.Enqueue(text);
+            WriteWarpLog(runtime, text);
+            if (IsTunnelReadyLine(text)) runtime.Ready = true;
         }
 
         private static void OnAetherExit(AetherRuntime runtime)
         {
+            CloseWarpLog(runtime);
             bool skip;
             lock (Sync)
             {
@@ -589,7 +699,7 @@ namespace CrimsonX.Services
                         Directory.CreateDirectory(old.Endpoint.InstanceDir);
                         if (!HasLiveRuntime(old.Endpoint))
                             StartAetherProcess(old.Endpoint, protocol, old.AetherPath, generation);
-                        await WaitPortAsync(old.Endpoint.SocksPort, ReadyTimeoutMs, CancellationToken.None).ConfigureAwait(false);
+                        await WaitReadyAsync(old.Endpoint, CancellationToken.None).ConfigureAwait(false);
                         await ProbeAsync(old.Endpoint, CancellationToken.None).ConfigureAwait(false);
                         WarpLog(tag, "reconnected",
                             $"reconnected after {watch.Elapsed.TotalSeconds:0.0}s (attempt {attempt}).");
@@ -699,6 +809,97 @@ namespace CrimsonX.Services
                 endpoints.Select(endpoint => endpoint.Tag + (endpoint.Started ? " ready" : " verifying")));
         }
 
+        private static void DescribePlan(WarpPlan plan)
+        {
+            SimpleLogger.Log($"[WARP] plan protocol={plan.Protocol} family={plan.Family} sni={plan.Sni} fallback={(plan.FallbackReason.Length == 0 ? "none" : plan.FallbackReason)} endpoints={plan.Endpoints.Count}");
+            foreach (var endpoint in plan.Endpoints)
+            {
+                string source = endpoint.AdapterIp.Length == 0
+                    ? "default route"
+                    : endpoint.AdapterIp + (endpoint.AdapterIp.Contains(':') ? " (IPv6)" : " (IPv4)");
+                WarpDetail($"[WARP] plan {endpoint.Tag}: adapter={(endpoint.AdapterName.Length == 0 ? "default" : endpoint.AdapterName)} bind={source} family={endpoint.Family} v4={(endpoint.AdapterIp4.Length == 0 ? "-" : endpoint.AdapterIp4)} v6={(endpoint.AdapterIp6.Length == 0 ? "-" : endpoint.AdapterIp6)} socks={endpoint.SocksPort} shim={endpoint.ShimPort} upstream={(endpoint.UpstreamUrl.Length == 0 ? "none" : endpoint.UpstreamUrl)}");
+                if (endpoint.Family == "v6" && endpoint.AdapterIp.Length > 0 && !endpoint.AdapterIp.Contains(':'))
+                    SimpleLogger.Log($"[WARP] warning: {endpoint.Tag} asks for IPv6 but binds the IPv4 address {endpoint.AdapterIp}");
+                if (endpoint.Family == "v4" && endpoint.AdapterIp.Contains(':'))
+                    SimpleLogger.Log($"[WARP] warning: {endpoint.Tag} asks for IPv4 but binds the IPv6 address {endpoint.AdapterIp}");
+                if (endpoint.AdapterIp.Length > 0 && endpoint.ShimPort == 0)
+                    SimpleLogger.Log($"[WARP] warning: {endpoint.Tag} binds {endpoint.AdapterIp} but carries no shim");
+            }
+        }
+
+        private static string ShimSources(WarpPlan plan)
+        {
+            var parts = plan.Endpoints
+                .Where(endpoint => endpoint.ShimPort > 0 && !endpoint.IsDefault)
+                .Select(endpoint => endpoint.Tag + "=" + endpoint.AdapterIp)
+                .ToList();
+            return parts.Count == 0 ? " (no bound endpoint)" : " sendThrough " + string.Join(", ", parts);
+        }
+
+        private static void OnShimLine(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            string text = line.Trim();
+            while (ShimTail.Count >= 20) ShimTail.TryDequeue(out _);
+            ShimTail.Enqueue(text);
+        }
+
+        private static string ShimText()
+        {
+            List<string> lines;
+            lock (Sync) lines = ShimTail.ToList();
+            if (lines.Count == 0) return "";
+            return " | shim: " + string.Join(" | ", lines.Skip(Math.Max(0, lines.Count - 4)));
+        }
+
+        private static StreamWriter? OpenWarpLog(string tag)
+        {
+            try
+            {
+                string dir = Path.Combine(AppContext.BaseDirectory, "Logs");
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, "warp-" + WarpPlan.Slug(tag) + ".log");
+                var writer = new StreamWriter(path, false, new UTF8Encoding(false)) { AutoFlush = true };
+                return writer;
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+                return null;
+            }
+        }
+
+        private static void WriteWarpLog(AetherRuntime runtime, string text)
+        {
+            StreamWriter? writer = runtime.Log;
+            if (writer == null) return;
+            lock (StreamSync)
+            {
+                try { writer.WriteLine(DateTime.Now.ToString("HH:mm:ss") + " " + text); } catch { }
+            }
+        }
+
+        private static void CloseWarpLog(AetherRuntime runtime)
+        {
+            StreamWriter? writer = runtime.Log;
+            runtime.Log = null;
+            if (writer == null) return;
+            lock (StreamSync)
+            {
+                try { writer.Dispose(); } catch { }
+            }
+        }
+
+        private static string TraceField(string trace, string key)
+        {
+            foreach (string line in trace.Split('\n'))
+            {
+                string text = line.Trim();
+                if (text.StartsWith(key, StringComparison.OrdinalIgnoreCase)) return " " + text;
+            }
+            return "";
+        }
+
         private static string Describe(WarpPlan plan)
         {
             var adapters = plan.Endpoints
@@ -707,13 +908,15 @@ namespace CrimsonX.Services
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            return adapters.Count == 0
+            string route = adapters.Count == 0
                 ? plan.Protocol
                 : adapters.Count == 1
                     ? plan.Protocol + " via " + adapters[0]
                     : plan.Protocol + " via " + adapters.Count + " adapters";
+            return plan.Family == "v4"
+                ? route
+                : route + " over " + (plan.Family == "v6" ? "IPv6" : "IPv4+IPv6");
         }
-
         private static string AppPath(string relPath)
         {
             var window = MainWindow.Instance;

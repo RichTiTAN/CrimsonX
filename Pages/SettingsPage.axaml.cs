@@ -65,15 +65,45 @@ namespace CrimsonX.Pages
             _isInitializingSettings = true;
             try
             {
-                string protocol = CrimsonX.Services.WarpProtocols.Normalise(
-                    MainWindow.Instance?.Config.WarpProtocol);
+                var cfg = MainWindow.Instance?.Config;
+                string protocol = CrimsonX.Services.WarpProtocols.Normalise(cfg?.WarpProtocol);
                 int index = Array.IndexOf(CrimsonX.Services.WarpProtocols.All, protocol);
                 cmb.SelectedIndex = index >= 0 ? index : 0;
+                var cmbFamily = this.FindControl<ComboBox>("cmbWarpFamily");
+                if (cmbFamily != null)
+                {
+                    string family = CrimsonX.Services.WarpProtocols.ResolveFamily(cfg);
+                    int familyIndex = Array.IndexOf(CrimsonX.Services.WarpProtocols.Families, family);
+                    cmbFamily.SelectedIndex = familyIndex >= 0 ? familyIndex : 0;
+                }
+                var togSni = this.FindControl<ToggleSwitch>("togWarpSni");
+                if (togSni != null) togSni.IsChecked = cfg?.WarpSniCustom == true;
             }
             finally
             {
                 _isInitializingSettings = previous;
             }
+            RefreshWarpSniBox();
+            RefreshWarpCaption();
+        }
+
+        private void RefreshWarpSniBox()
+        {
+            var box = this.FindControl<TextBox>("txtWarpSni");
+            if (box == null) return;
+            var cfg = MainWindow.Instance?.Config;
+            bool custom = cfg?.WarpSniCustom == true;
+            box.IsEnabled = custom;
+            box.Opacity = custom ? 1 : 0.5;
+            box.Text = custom ? (cfg?.WarpSni ?? "") : "";
+        }
+
+        private void RefreshWarpCaption()
+        {
+            var caption = this.FindControl<TextBlock>("lblWarpCaption");
+            var combo = this.FindControl<ComboBox>("cmbWarpProtocol");
+            if (caption == null) return;
+            caption.Text = (combo?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "MASQUE HTTP/2";
         }
 
         public void SyncUI()
@@ -291,6 +321,14 @@ namespace CrimsonX.Pages
             ApplyLoadBalanceLanguage();
             CrimsonX.Localization.AppStrings.Apply(F("lblWarpProtocol"), CrimsonX.Localization.AppStrings.WarpProtocolLabel);
             CrimsonX.Localization.AppStrings.ApplyToolTip(F("lblWarpProtocol"), CrimsonX.Localization.AppStrings.TtWarpProtocol);
+            CrimsonX.Localization.AppStrings.Apply(F("lblWarpSettings"), CrimsonX.Localization.AppStrings.WarpSettings);
+            CrimsonX.Localization.AppStrings.ApplyToolTip(F("lblWarpSettings"), CrimsonX.Localization.AppStrings.TtWarpSettings);
+            CrimsonX.Localization.AppStrings.Apply(F("lblWarpSni"), CrimsonX.Localization.AppStrings.WarpSniLabel);
+            CrimsonX.Localization.AppStrings.ApplyToolTip(F("lblWarpSni"), CrimsonX.Localization.AppStrings.TtWarpSni);
+            CrimsonX.Localization.AppStrings.ApplyToolTip(this.FindControl<global::Avalonia.Controls.ToggleSwitch>("togWarpSni"), CrimsonX.Localization.AppStrings.TtWarpSni);
+            CrimsonX.Localization.AppStrings.Apply(F("lblWarpFamily"), CrimsonX.Localization.AppStrings.WarpFamilyLabel);
+            CrimsonX.Localization.AppStrings.ApplyToolTip(F("lblWarpFamily"), CrimsonX.Localization.AppStrings.TtWarpFamily);
+            CrimsonX.Localization.AppStrings.ApplyToolTip(this.FindControl<global::Avalonia.Controls.ComboBox>("cmbWarpFamily"), CrimsonX.Localization.AppStrings.TtWarpFamily);
             var tbDnsSetting = this.FindControl<TextBlock>("lblDnsSettingTitle");
             CrimsonX.Localization.AppStrings.Apply(tbDnsSetting, CrimsonX.Localization.AppStrings.DnsSettings);
             CrimsonX.Localization.AppStrings.ApplyToolTip(tbDnsSetting, CrimsonX.Localization.AppStrings.TtDnsSettings);
@@ -1095,8 +1133,80 @@ namespace CrimsonX.Pages
             var window = MainWindow.Instance;
             if (window == null || string.Equals(window.Config.WarpProtocol, protocol, StringComparison.Ordinal)) return;
             window.Config.WarpProtocol = protocol;
+            RefreshWarpCaption();
             window.RequestSave();
             if (window.State.IsEngineRunning)
+                window.ShowToast(CrimsonX.Localization.AppStrings.ToastReconnectChanges, CrimsonX.ToastKind.Info);
+        }
+
+        private void btnWarpSettingsToggle_Click(object? sender, RoutedEventArgs e)
+        {
+            var pan = this.FindControl<Border>("panWarpSettings");
+            var ico = this.FindControl<PathIcon>("icoWarpSettingsExpander");
+            var panToggle = this.FindControl<Border>("panWarpSettingsToggle");
+            var btnToggle = this.FindControl<Button>("btnWarpSettingsToggle");
+            if (pan == null) return;
+            bool open = pan.MaxHeight == 0;
+            pan.MaxHeight = open ? 170 : 0;
+            pan.Opacity = open ? 1 : 0;
+            if (ico != null) ico.RenderTransform = new Avalonia.Media.RotateTransform(open ? 180 : 0);
+            if (panToggle != null) panToggle.CornerRadius = open ? new Avalonia.CornerRadius(8, 8, 0, 0) : new Avalonia.CornerRadius(8);
+            if (btnToggle != null) btnToggle.CornerRadius = open ? new Avalonia.CornerRadius(8, 8, 0, 0) : new Avalonia.CornerRadius(8);
+        }
+
+        private void togWarpSni_IsCheckedChanged(object? sender, RoutedEventArgs e)
+        {
+            if (_isInitializingSettings) return;
+            var window = MainWindow.Instance;
+            if (window == null) return;
+            bool on = (sender as ToggleSwitch)?.IsChecked == true;
+            if (window.Config.WarpSniCustom == on) return;
+            window.Config.WarpSniCustom = on;
+            RefreshWarpSniBox();
+            window.RequestSave();
+            if (window.Config.EnableWarp && (window.State.IsEngineRunning || window.State.IsConnected))
+                window.ShowToast(CrimsonX.Localization.AppStrings.ToastReconnectChanges, CrimsonX.ToastKind.Info);
+        }
+
+        private void cmbWarpFamily_SelectionChanged(object? sender, global::Avalonia.Controls.SelectionChangedEventArgs e)
+        {
+            if (_isInitializingSettings) return;
+            if (sender is not ComboBox combo || combo.SelectedIndex < 0) return;
+            int index = Math.Min(combo.SelectedIndex, CrimsonX.Services.WarpProtocols.Families.Length - 1);
+            string family = CrimsonX.Services.WarpProtocols.Families[index];
+            var window = MainWindow.Instance;
+            if (window == null) return;
+            if (string.Equals(CrimsonX.Services.WarpProtocols.ResolveFamily(window.Config), family, StringComparison.Ordinal)) return;
+            window.Config.WarpFamily = family;
+            window.Config.WarpFamilyChosen = true;
+            window.RequestSave();
+            if (window.Config.EnableWarp && (window.State.IsEngineRunning || window.State.IsConnected))
+                window.ShowToast(CrimsonX.Localization.AppStrings.ToastReconnectChanges, CrimsonX.ToastKind.Info);
+        }
+
+        private void txtWarpSni_LostFocus(object? sender, RoutedEventArgs e)
+        {
+            CommitWarpSni(sender as TextBox);
+        }
+
+        private void txtWarpSni_KeyDown(object? sender, global::Avalonia.Input.KeyEventArgs e)
+        {
+            if (e.Key != global::Avalonia.Input.Key.Enter) return;
+            CommitWarpSni(sender as TextBox);
+            e.Handled = true;
+        }
+
+        private void CommitWarpSni(TextBox? box)
+        {
+            if (box == null || _isInitializingSettings) return;
+            var window = MainWindow.Instance;
+            if (window == null) return;
+            string text = (box.Text ?? "").Trim();
+            if (string.Equals(text, (window.Config.WarpSni ?? "").Trim(), StringComparison.Ordinal)) return;
+            window.Config.WarpSni = text;
+            window.RequestSave();
+            if (window.Config.WarpSniCustom && window.Config.EnableWarp
+                && (window.State.IsEngineRunning || window.State.IsConnected))
                 window.ShowToast(CrimsonX.Localization.AppStrings.ToastReconnectChanges, CrimsonX.ToastKind.Info);
         }
 

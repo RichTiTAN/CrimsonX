@@ -24,6 +24,51 @@ namespace CrimsonX.Services
 
         public static readonly string[] All = { MasqueH2, MasqueH3, Wg, Gool, GoolClassic, Mim };
 
+        public const string DefaultSni = "chatgpt.com";
+
+        public static readonly string[] Families = { "v4", "v6", "dual" };
+
+        public const string DefaultFamily = "dual";
+
+        public static string NormaliseFamily(string? value)
+        {
+            string text = (value ?? "").Trim().ToLowerInvariant();
+            if (string.Equals(text, "v4", StringComparison.Ordinal)) return "v4";
+            if (string.Equals(text, "v6", StringComparison.Ordinal)) return "v6";
+            if (string.Equals(text, "dual", StringComparison.Ordinal)) return "dual";
+            return DefaultFamily;
+        }
+
+        public static string ResolveFamily(AppConfig? config)
+            => config?.WarpFamilyChosen == true ? NormaliseFamily(config.WarpFamily) : DefaultFamily;
+
+        public static bool UsesMasque(string? value)
+        {
+            string protocol = Normalise(value);
+            return string.Equals(protocol, MasqueH2, StringComparison.Ordinal)
+                || string.Equals(protocol, MasqueH3, StringComparison.Ordinal)
+                || string.Equals(protocol, Mim, StringComparison.Ordinal);
+        }
+
+        public static bool IsValidSni(string? value)
+        {
+            string text = (value ?? "").Trim();
+            if (text.Length == 0 || text.Length > 253) return false;
+            foreach (char c in text)
+            {
+                if (char.IsLetterOrDigit(c) || c == '.' || c == '-') continue;
+                return false;
+            }
+            return true;
+        }
+
+        public static string ResolveSni(AppConfig? config)
+        {
+            string custom = (config?.WarpSni ?? "").Trim();
+            if (config?.WarpSniCustom == true && IsValidSni(custom)) return custom;
+            return DefaultSni;
+        }
+
         public static string Normalise(string? value)
         {
             string text = (value ?? "").Trim().ToLowerInvariant();
@@ -56,7 +101,13 @@ namespace CrimsonX.Services
 
         public string AdapterIp { get; init; } = "";
 
+        public string AdapterIp4 { get; init; } = "";
+
+        public string AdapterIp6 { get; init; } = "";
+
         public string Family { get; init; } = "v4";
+
+        public string Sni { get; init; } = "";
 
         public string InstanceKey { get; init; } = "default";
 
@@ -84,6 +135,10 @@ namespace CrimsonX.Services
         public bool Active { get; init; }
 
         public string Protocol { get; init; } = WarpProtocols.MasqueH2;
+
+        public string Family { get; init; } = "v4";
+
+        public string Sni { get; init; } = WarpProtocols.DefaultSni;
 
         public List<WarpEndpoint> Endpoints { get; } = new();
 
@@ -149,10 +204,12 @@ namespace CrimsonX.Services
             Func<string, string, AdapterBinding>? resolveAdapter = null)
         {
             string protocol = WarpProtocols.Normalise(config?.WarpProtocol);
+            string family = WarpProtocols.ResolveFamily(config);
+            string sni = WarpProtocols.ResolveSni(config);
             if (config == null || !config.EnableWarp)
-                return new WarpPlan { Active = false, Protocol = protocol };
+                return new WarpPlan { Active = false, Protocol = protocol, Family = family, Sni = sni };
 
-            var plan = new WarpPlan { Active = true, Protocol = protocol };
+            var plan = new WarpPlan { Active = true, Protocol = protocol, Family = family, Sni = sni };
             var check = isAvailable ?? AdapterBindings.IsAddressAvailable;
             var resolve = resolveAdapter ?? AdapterBindings.Resolve;
             var byKey = new Dictionary<string, WarpEndpoint>(StringComparer.OrdinalIgnoreCase);
@@ -160,7 +217,13 @@ namespace CrimsonX.Services
 
             WarpEndpoint NewDefault(string tag, string instanceKey)
             {
-                var endpoint = new WarpEndpoint { Tag = tag, InstanceKey = instanceKey };
+                var endpoint = new WarpEndpoint
+                {
+                    Tag = tag,
+                    Family = family,
+                    Sni = sni,
+                    InstanceKey = instanceKey
+                };
                 plan.Endpoints.Add(endpoint);
                 return endpoint;
             }
@@ -173,9 +236,28 @@ namespace CrimsonX.Services
                 return endpoint;
             }
 
+            (string primary, string v4, string v6, string endpointFamily) PickAddress(AdapterBinding binding)
+            {
+                bool has4 = binding.Ipv4.Length > 0;
+                bool has6 = binding.Ipv6.Length > 0;
+                string v4 = has4 ? binding.Ipv4 : "";
+                string v6 = has6 ? binding.Ipv6 : "";
+                if (family == "v6")
+                {
+                    if (has6) return (v6, v4, v6, "v6");
+                    if (has4) plan.FallbackReason = "family";
+                    return (v4, v4, v6, has4 ? "dual" : "v6");
+                }
+                if (family == "v4")
+                    return has4 ? (v4, v4, v6, "v4") : (v6, v4, v6, "v6");
+                if (has4 && has6) return (v4, v4, v6, "dual");
+                return has4 ? (v4, v4, v6, "v4") : (v6, v4, v6, "v6");
+            }
+
             WarpEndpoint AdapterEndpoint(string tag, AdapterBinding binding, string instanceKey, bool dedupe = true)
             {
-                string ip = binding.Ipv4.Length > 0 ? binding.Ipv4 : binding.Ipv6;
+                var picked = PickAddress(binding);
+                string ip = picked.primary;
                 string name = (binding.Name ?? "").Trim();
                 if (ip.Length == 0 || string.Equals(name, TunProfile.InterfaceName, StringComparison.OrdinalIgnoreCase))
                     return dedupe ? DefaultEndpoint() : NewDefault(tag, instanceKey);
@@ -186,7 +268,10 @@ namespace CrimsonX.Services
                     Tag = tag,
                     AdapterName = name,
                     AdapterIp = ip,
-                    Family = ip.Contains(':') ? "v6" : "v4",
+                    AdapterIp4 = picked.v4,
+                    AdapterIp6 = picked.v6,
+                    Family = picked.endpointFamily,
+                    Sni = sni,
                     InstanceKey = instanceKey
                 };
                 if (dedupe) byKey[key] = endpoint;
@@ -238,7 +323,7 @@ namespace CrimsonX.Services
                     var (name, ip) = XrayConfigWriter.SplitAdapter(pick);
                     if (ip.Length == 0 || !check(ip)) continue;
                     var binding = resolve(name, ip);
-                    string address = binding.Ipv4.Length > 0 ? binding.Ipv4 : binding.Ipv6;
+                    string address = PickAddress(binding).primary;
                     if (address.Length == 0 || string.Equals(binding.Name, TunProfile.InterfaceName, StringComparison.OrdinalIgnoreCase))
                         continue;
                     var endpoint = AdapterEndpoint("cx-warp-" + (++next), binding, "adapter-" + WarpPlan.Slug(address));
