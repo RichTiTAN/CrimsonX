@@ -739,13 +739,21 @@ namespace CrimsonX.Services
             => new { tag = "dns_proxy", type = "https", server = "8.8.8.8", path = "/resolve", headers = new { Host = "dns.google" }, tls = new { server_name = "dns.google" }, detour = "proxy" };
 
         internal static object BuildTunInbound()
+            => BuildTunInbound(false, true);
+
+        internal static object BuildTunInbound(bool ipv6)
+            => BuildTunInbound(ipv6, true);
+
+        internal static object BuildTunInbound(bool ipv6, bool strictRoute)
         {
             return new
             {
                 type = "tun", tag = TunInboundTag,
                 interface_name = TunProfile.InterfaceName,
-                address = new[] { TunProfile.AddressPrefix, TunProfile.Ipv6AddressPrefix },
-                mtu = 9000, auto_route = true, strict_route = true,
+                address = ipv6
+                    ? new[] { TunProfile.AddressPrefix, TunProfile.Ipv6AddressPrefix }
+                    : new[] { TunProfile.AddressPrefix },
+                mtu = 9000, auto_route = true, strict_route = strictRoute,
                 stack = "mixed", endpoint_independent_nat = true
             };
         }
@@ -814,7 +822,14 @@ namespace CrimsonX.Services
                 }
             }
 
-            string dnsStrategy = "prefer_ipv4";
+            // ── IPv6 policy ───────────────────────────────────────────────────────────────────────
+            // The tun only owns IPv6 when an endpoint actually needs it. A dual-stack tun hands Windows a v6 default
+            // route and AAAA answers that the proxy chain may not be able to carry, which hangs every dual-stack site.
+            var endpointScan = AdapterBindings.ScanEndpoints(config);
+            bool tunnelIpv6 = endpointScan.UsesIpv6;
+            string dnsStrategy = endpointScan.NeedsDomainIpv6 ? "prefer_ipv4" : "ipv4_only";
+            bool warpIpv6    = config.EnableWarp && !string.Equals(WarpProtocols.ResolveFamily(config), "v4", StringComparison.Ordinal);
+            bool strictRoute = tunnelIpv6 || !warpIpv6;
             // ── Exit node ────────────────────────────────────────────────────────────────────────
             bool   exitChained  = false;
             string exitError    = "";
@@ -845,10 +860,20 @@ namespace CrimsonX.Services
                 }
                 if (tunInbound)
                 {
+                    if (tunnelIpv6)
+                    {
+                        // Rules match top-down, so the engines have to be handed their own IPv6 route *above* the
+                        // reject: a rejected packet never gets a second chance. aether lives here so it keeps
+                        // reaching its IPv6 WARP gateways, and the tun can never kill that connection.
+                        var engineApps = new List<string> { "xray.exe", "xray", "sing-box.exe", "sing-box", "amnezia-box.exe", "amnezia-box", "crimsonipsec.exe", "crimsonipsec", "conjure-client.exe", "dnstt-client.exe", "aether.exe", "aether" };
+                        sbRules.Add(new { inbound = new[] { TunInboundTag }, process_name = engineApps.ToArray(), ip_cidr = new[] { "::/0" }, action = "route", outbound = "direct" });
+                        sbRules.Add(new { ip_is_private = true, action = "route", outbound = "direct" });
+                        sbRules.Add(new { ip_cidr = new[] { "::/0" }, action = "reject" });
+                    }
                     sbRules.Add(new { inbound = new[] { TunInboundTag }, process_name = systemBypassApps.ToArray(), action = "route", outbound = "direct" });
-                    sbRules.Add(new { ip_cidr = new[] { "fc00::/7", "fe80::/10", "ff00::/8", "::1/128" }, action = "route", outbound = "direct" });
                 }
-                sbRules.Add(new { ip_is_private = true, action = "route", outbound = "direct" });
+                if (!tunnelIpv6)
+                    sbRules.Add(new { ip_is_private = true, action = "route", outbound = "direct" });
                 if (fakeIp)
                 {
                     if (rules.ResolveRules.Count > 0) sbRules.AddRange(rules.ResolveRules);
@@ -925,7 +950,7 @@ namespace CrimsonX.Services
                         rules = dnsRules.ToArray(),
                         strategy = dnsStrategy
                     },
-                    inbounds = tunInbound ? new object[] { BuildTunInbound() } : new object[0],
+                    inbounds = tunInbound ? new object[] { BuildTunInbound(tunnelIpv6, strictRoute) } : new object[0],
                     outbounds = new System.Collections.Generic.List<object> {
                         new { type = "socks", tag = "proxy", server = "127.0.0.1", server_port = 10919 },
                         new { type = "direct", tag = "direct" }

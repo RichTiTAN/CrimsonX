@@ -23,7 +23,7 @@ namespace CrimsonX.Services
 {
     public static class UpdateService
     {
-        public const string AppVersion = "3.3.7";
+        public const string AppVersion = "3.3.8";
         
         private static HttpClient BuildClient(TimeSpan timeout, bool throughApp, string sourceAddress = "")
         {
