@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -21,9 +22,26 @@ using Newtonsoft.Json.Linq;
 
 namespace CrimsonX.Services
 {
+    public sealed class ChangelogEntry
+    {
+        public string Tag { get; init; } = "";
+
+        public string Title { get; init; } = "";
+
+        public string PublishedAt { get; init; } = "";
+
+        public string Body { get; init; } = "";
+
+        public string Url { get; init; } = "";
+    }
+
     public static class UpdateService
     {
-        public const string AppVersion = "3.3.8";
+        public const string AppVersion = "3.4.0";
+        public const string ReleasePageUrl = "https://github.com/RichTiTAN/CrimsonX/releases";
+        private const string ChangelogUrl = "https://api.github.com/repos/RichTiTAN/CrimsonX/releases?per_page=3";
+        private const int ChangelogMaxEntries = 3;
+        private const int ChangelogMaxBody = 4000;
         
         private static HttpClient BuildClient(TimeSpan timeout, bool throughApp, string sourceAddress = "")
         {
@@ -174,6 +192,82 @@ namespace CrimsonX.Services
                 return await ReadVersionAsync(fallback, url, token).ConfigureAwait(false);
             }
         }
+
+        private static async Task<T> FetchWithDnsFallbackAsync<T>(
+            string url, string logTag, Func<HttpClient, string, CancellationToken, Task<T>> read,
+            CancellationToken token, bool engineRunning, string? mode)
+        {
+            bool throughApp = await UseAppProxyAsync(engineRunning, mode).ConfigureAwait(false);
+            string sourceAddress = throughApp ? "" : SelectedSourceAddress();
+            using var client = BuildClient(TimeSpan.FromSeconds(15), throughApp, sourceAddress);
+            try
+            {
+                return await read(client, url, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!throughApp && !token.IsCancellationRequested && IsTransportFailure(ex))
+            {
+                string host = new Uri(url).Host;
+                SimpleLogger.Log($"[{logTag}] the request did not answer ({ex.Message}); retrying through DNS and DoH.");
+                IReadOnlyList<string> addresses = Array.Empty<string>();
+                try
+                {
+                    var resolved = await Task.Run(() => TunnelResolver.ResolveDetailed(host, sourceAddress), token)
+                        .WaitAsync(TimeSpan.FromSeconds(12), token).ConfigureAwait(false);
+                    addresses = resolved.Addresses;
+                    if (addresses.Count > 0)
+                        SimpleLogger.Log($"[{logTag}] {host} -> {string.Join(", ", addresses)} via {resolved.Layer}");
+                }
+                catch (Exception resolveError) when (!token.IsCancellationRequested)
+                {
+                    SimpleLogger.Log($"[{logTag}] the DNS/DoH fallback could not resolve {host}: {resolveError.Message}");
+                }
+                if (addresses.Count == 0) throw;
+                using var fallback = BuildDnsFailoverClient(TimeSpan.FromSeconds(15), addresses, sourceAddress);
+                return await read(fallback, url, token).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<IReadOnlyList<ChangelogEntry>> ReadChangelogAsync(HttpClient client, string url, CancellationToken token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.UserAgent.ParseAdd("CrimsonX/" + AppVersion);
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+            using var response = await client.SendAsync(request, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            string raw = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+            JArray releases;
+            try { releases = JArray.Parse(raw); }
+            catch { throw new InvalidOperationException("GitHub did not return a release list."); }
+            var entries = new List<ChangelogEntry>(Math.Min(ChangelogMaxEntries, releases.Count));
+            foreach (JToken item in releases)
+            {
+                if (entries.Count >= ChangelogMaxEntries) break;
+                if (item is not JObject release || release["draft"]?.Value<bool>() == true) continue;
+                string tag = (release["tag_name"]?.ToString() ?? "").Trim();
+                string title = (release["name"]?.ToString() ?? "").Trim();
+                if (title.Length == 0) title = tag;
+                if (title.Length == 0) continue;
+                string body = (release["body"]?.ToString() ?? "").Trim();
+                if (body.Length > ChangelogMaxBody)
+                    body = body.Substring(0, ChangelogMaxBody).TrimEnd() + "…";
+                string date = "";
+                if (DateTimeOffset.TryParse(release["published_at"]?.ToString() ?? "", CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal, out var published))
+                    date = published.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                string html = (release["html_url"]?.ToString() ?? "").Trim();
+                if (html.Length == 0 || !Uri.TryCreate(html, UriKind.Absolute, out _)) html = ReleasePageUrl;
+                entries.Add(new ChangelogEntry
+                {
+                    Tag = tag, Title = title, PublishedAt = date, Body = body, Url = html
+                });
+            }
+            return entries;
+        }
+
+        public static Task<IReadOnlyList<ChangelogEntry>> GetChangelogAsync(
+            CancellationToken token = default, bool engineRunning = false, string? mode = null)
+            => FetchWithDnsFallbackAsync(ChangelogUrl, "Changelog", ReadChangelogAsync, token, engineRunning, mode);
 
         public static async Task DownloadAndInstallUpdateAsync(string remoteVersion, string baseDir, Action<string> progressCallback, CancellationToken token, Action<int>? percentCallback = null, bool engineRunning = false, string? mode = null)
         {

@@ -1,0 +1,151 @@
+<!--
+  CrimsonX - source available software.
+  Copyright (C) 2026 RichTiTAN. All rights reserved.
+  Licensed under the PolyForm Strict License 1.0.0.
+  https://polyformproject.org/licenses/strict/1.0.0
+  Licensing: CrimsonVPN.Support@proton.me
+-->
+
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:loc="clr-namespace:CrimsonX.Localization"
+             xmlns:pages="clr-namespace:CrimsonX.Pages"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             x:Class="CrimsonX.Pages.SystemSection">
+    <Panel>
+        <StackPanel Spacing="0">
+        <Border x:Name="panSectionSystemHeader" Classes="hoverBox" Background="#FF000000" BorderThickness="1" CornerRadius="8" Padding="0">
+            <Grid>
+                <Button x:Name="btnSectionSystemToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="SectionToggle_Click" Tag="System">
+                    <Grid ColumnDefinitions="Auto,*,Auto" MinHeight="36">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z" Width="14" Height="14" Foreground="#8B949E"/>
+                            <TextBlock x:Name="lblSectionSystem" Classes="settingTitle" Foreground="#CBD5E1" Text="SYSTEM" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <PathIcon x:Name="icoSectionSystem" Grid.Column="2" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                            <PathIcon.Transitions>
+                                <Transitions>
+                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                </Transitions>
+                            </PathIcon.Transitions>
+                        </PathIcon>
+                    </Grid>
+                </Button>
+            </Grid>
+        </Border>
+        <Border x:Name="panSectionSystem" IsVisible="False" Background="Transparent" Padding="0,12,0,6" MaxHeight="0" Opacity="0" ClipToBounds="True">
+            <Border.Transitions>
+                <Transitions>
+                    <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Border.Transitions>
+            <StackPanel Spacing="6">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnDefinitions="*, *">
+                                            <Border Grid.Column="0" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,3,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36" Background="Transparent">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblDisableBgChecks" Classes="settingTitle" Text="DISABLE BACKGROUND CHECK" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <ToggleSwitch x:Name="togDisableBgChecks" Grid.Column="2" IsCheckedChanged="SettingTog_CheckedChanged" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Grid.Column="1" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="3,0,0,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36" Background="Transparent">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblDisableRefreshTimer" Classes="settingTitle" Text="DISABLE SEAMLESS SWAP" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <ToggleSwitch x:Name="togDisableRefreshTimer" Grid.Column="2" IsCheckedChanged="SettingTog_CheckedChanged" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                        <Grid ColumnDefinitions="*, *">
+                                            <Border Grid.Column="0" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,3,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.09 13.36 4 12.69 4 12s.09-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.9-4.33-3.56zm2.95-8H5.08c.96-1.66 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.34.16-2h4.68c.09.66.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.17.64.26 1.31.26 2s-.09 1.36-.26 2h-3.38z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblLanguageSetting" Classes="settingTitle" Text="LANGUAGE" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtLanguage}"/>
+                                                    </StackPanel>
+                                                    <Button x:Name="btnLanguage" Grid.Column="2" Classes="optBtn" Click="BtnLanguage_Click" Background="#0A0C0F" Foreground="#E2E8F0" BorderBrush="#3A3F44" BorderThickness="1" CornerRadius="4" Width="90" MinHeight="26" Height="26" Padding="8,0" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand">
+                                                        <Grid ColumnDefinitions="*, Auto">
+                                                            <TextBlock x:Name="lblCurrentLanguage" Grid.Column="0" Text="ENGLISH" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                                            <PathIcon Grid.Column="1" Data="M7 10l5 5 5-5z" Width="10" Height="10" Foreground="#8B949E" VerticalAlignment="Center" Margin="3,0,0,0" HorizontalAlignment="Right"/>
+                                                        </Grid>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                            <Border Grid.Column="1" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="3,0,0,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblDebugMode" Classes="settingTitle" Text="DEBUG MODE" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtDebugMode}"/>
+                                                    </StackPanel>
+                                                    <ToggleSwitch x:Name="btnDebugTog" Grid.Column="2" IsCheckedChanged="SettingTog_CheckedChanged" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                        <Grid ColumnDefinitions="*, *">
+                                            <Border Grid.Column="0" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,3,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblDesktopShortcut" Text="DESKTOP SHORTCUT" FontSize="11" FontWeight="SemiBold" Foreground="#8B949E" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" x:Name="btnDesktopShortcut" Content="CREATE" Classes="optBtn" FontSize="10" Padding="8,4" Background="#1AFFFFFF" Click="Shortcut_Click"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Grid.Column="1" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="3,0,0,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblStartMenuShortcut" Text="START MENU SHORTCUT" FontSize="11" FontWeight="SemiBold" Foreground="#8B949E" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" x:Name="btnStartMenuShortcut" Content="CREATE" Classes="optBtn" FontSize="10" Padding="8,4" Background="#1AFFFFFF" Click="Shortcut_Click"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                        <Grid ColumnDefinitions="*, *">
+                                            <Border Grid.Column="0" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,3,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblClearWorkingCache" Classes="settingTitle" Text="CLEAR WORKING CACHE" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" x:Name="btnClearWorkingCache" Content="CLEAR" Classes="optBtn" FontSize="10" Padding="8,4" Background="#1AFFFFFF" Click="ClearWorkingCache_Click"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Grid.Column="1" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="3,0,0,0">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblClearFetchedCache" Classes="settingTitle" Text="CLEAR FETCHED CACHE" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" x:Name="btnClearFetchedCache" Content="CLEAR" Classes="optBtn" FontSize="10" Padding="8,4" Background="#1AFFFFFF" Click="ClearFetchedCache_Click"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+
+                                    </StackPanel>
+            </StackPanel>
+        </Border>
+        </StackPanel>
+                    <Popup x:Name="LanguagePopup" IsLightDismissEnabled="False">
+                        <Border Classes="popupContent" Background="#F2101116" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4" Width="90" Padding="2">
+                            <StackPanel>
+                                <Button Classes="countryControl" Tag="ENGLISH" Click="LanguageOption_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" Padding="8,6" Cursor="Hand" CornerRadius="4">
+                                    <TextBlock Text="ENGLISH" VerticalAlignment="Center" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                                </Button>
+                                <Button Classes="countryControl" Tag="PERSIAN" Click="LanguageOption_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" Padding="8,6" Cursor="Hand" CornerRadius="4">
+                                    <TextBlock Text="PERSIAN" VerticalAlignment="Center" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+    </Panel>
+</UserControl>
+

@@ -17,6 +17,8 @@ namespace CrimsonX.Behaviors
 {
     public static class SmoothScrollBehavior
     {
+        private const double EdgeTolerance = 0.5;
+
         public static readonly AttachedProperty<bool> IsEnabledProperty =
             AvaloniaProperty.RegisterAttached<ScrollViewer, bool>("IsEnabled", typeof(SmoothScrollBehavior), false);
 
@@ -28,6 +30,12 @@ namespace CrimsonX.Behaviors
 
         public static double GetStep(AvaloniaObject element) => element.GetValue(StepProperty);
         public static void SetStep(AvaloniaObject element, double value) => element.SetValue(StepProperty, value);
+
+        public static readonly AttachedProperty<bool> ChainAtEdgeProperty =
+            AvaloniaProperty.RegisterAttached<ScrollViewer, bool>("ChainAtEdge", typeof(SmoothScrollBehavior), false);
+
+        public static bool GetChainAtEdge(AvaloniaObject element) => element.GetValue(ChainAtEdgeProperty);
+        public static void SetChainAtEdge(AvaloniaObject element, bool value) => element.SetValue(ChainAtEdgeProperty, value);
 
         public static void Cancel(ScrollViewer scroller)
         {
@@ -76,9 +84,13 @@ namespace CrimsonX.Behaviors
                 {
                     if (visual is ScrollViewer sv && sv.Extent.Height > sv.Viewport.Height)
                     {
-                        double min = 0;
                         double max = sv.Extent.Height - sv.Viewport.Height;
-                        bool canScroll = !((sv.Offset.Y <= min && e.Delta.Y > 0) || (sv.Offset.Y >= max && e.Delta.Y < 0));
+                        bool chain = GetChainAtEdge(sv);
+                        double y = chain
+                            ? (_activeStates.FirstOrDefault(s => s.Scroller == sv)?.TargetOffset ?? sv.Offset.Y)
+                            : sv.Offset.Y;
+                        double edge = chain ? EdgeTolerance : 0;
+                        bool canScroll = !((y <= edge && e.Delta.Y > 0) || (y >= max - edge && e.Delta.Y < 0));
                         if (canScroll)
                         {
                             targetScroller = sv;

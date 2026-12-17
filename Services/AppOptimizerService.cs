@@ -29,8 +29,7 @@ namespace CrimsonX.Services
     public static class AppOptimizerService
     {
         public const int WorkingGoal = 15;
-        public const int MinimumUsable = 4;
-        public const int PatientSources = 3;
+        public const int SourceLimit = 3;
         public const int ConnectingConcurrency = 5;
         public const int ConnectedConcurrency = 10;
 
@@ -84,11 +83,11 @@ namespace CrimsonX.Services
             var collected = new List<ConfigTestResult>();
             var tried = new HashSet<string>(StringComparer.Ordinal);
             QualityCandidate best = null;
-            int sourceCount = Math.Max(1, main.ScanWorkerSourceCount + 1);
+            int workerBudget = Math.Min(main.ScanWorkerSourceCount, SourceLimit - 1);
+            int sourceCount = Math.Max(1, workerBudget + 1);
             int sourceIndex = -1;
             int sourcesRead = 0;
             bool exhausted = false;
-            bool foundEnough = false;
             double last = 0;
 
             void Report(double value)
@@ -124,22 +123,8 @@ namespace CrimsonX.Services
                 return best.Result;
             }
 
-            async Task<bool> FetchFromSourceAsync()
+            async Task<bool> CollectFromCandidatesAsync(List<string> configs)
             {
-                List<string> configs;
-                try
-                {
-                    configs = await main.FetchScanConfigsAsync(sourceIndex, ct);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    SimpleLogger.LogFirst($"opt-source|{sourceIndex}", $"[Optimize] Source {sourceIndex} failed: {ex.Message}");
-                    return false;
-                }
                 if (configs == null || configs.Count == 0) return false;
                 configs = Shuffled(configs.Where(c => !SingboxCannotDial(c)));
                 if (configs.Count == 0) return false;
@@ -186,115 +171,132 @@ namespace CrimsonX.Services
                 return true;
             }
 
-            while (!ct.IsCancellationRequested)
+            async Task<bool> FetchFromSourceAsync()
             {
-                bool gathered = false;
-                while (!ct.IsCancellationRequested)
+                List<string> configs;
+                try
                 {
-                    if (exhausted) break;
-                    if (foundEnough && gathered) break;
-                    if (!foundEnough && EnoughToTest(collected.Count, sourcesRead))
-                    {
-                        foundEnough = true;
-                        break;
-                    }
-                    if (await FetchFromSourceAsync())
-                    {
-                        sourcesRead++;
-                        gathered = true;
-                    }
-                    sourceIndex++;
-                    if (sourceIndex >= main.ScanWorkerSourceCount) exhausted = true;
+                    configs = await main.FetchScanConfigsAsync(sourceIndex, ct);
                 }
-
-                foreach (var candidate in collected.OrderBy(SortPing).ToList())
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    if (ct.IsCancellationRequested) return null;
-                    string key = candidate.OutboundJson;
-                    if (string.IsNullOrEmpty(key) || !tried.Add(key)) continue;
-                    string testingPlace = !string.IsNullOrWhiteSpace(candidate.CountryCode) ? candidate.CountryCode
-                                        : !string.IsNullOrWhiteSpace(candidate.Country) ? candidate.Country
-                                        : "?";
-                    LogLine($"testing {SortPing(candidate)} ms ({testingPlace})");
-                    var stability = alternate
-                        ? await ConfigTester.TestTcpStabilityAsync(
-                            key, cfg, ct, StabilityDurationMs, StabilityIntervalMs, null, adapterIp)
-                        : await ConfigTester.TestUdpStabilityAsync(
-                            key, cfg, ct, StabilityDurationMs, FlowIntervalMs, null, adapterIp, stun: true, gameLike: true);
-                    Report(Math.Min(0.95, 0.6 + 0.35 * tried.Count / (double)Math.Max(1, collected.Count)));
-                    int tier = QualityTier(candidate, stability);
-                    if (tier == TierRejected) continue;
-                    string raw = string.IsNullOrWhiteSpace(candidate.Link) ? candidate.OutboundJson : candidate.Link;
-                    string chained = raw;
-                    if (alternate)
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    SimpleLogger.LogFirst($"opt-source|{sourceIndex}", $"[Optimize] Source {sourceIndex} failed: {ex.Message}");
+                    return false;
+                }
+                return await CollectFromCandidatesAsync(configs);
+            }
+
+            while (!ct.IsCancellationRequested && !exhausted)
+            {
+                if (await FetchFromSourceAsync()) sourcesRead++;
+                sourceIndex++;
+                if (sourceIndex >= workerBudget) exhausted = true;
+            }
+            if (collected.Count == 0 && !ct.IsCancellationRequested)
+            {
+                LogLine("no working config found in the sources, trying the GitHub backups");
+                List<string> backups = null;
+                try
+                {
+                    backups = await main.FetchGithubBackupConfigsAsync(ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    SimpleLogger.LogFirst("opt-github", $"[Optimize] GitHub backups failed: {ex.Message}");
+                }
+                if (await CollectFromCandidatesAsync(backups)) sourcesRead++;
+            }
+            if (ct.IsCancellationRequested) return null;
+
+            foreach (var candidate in collected.OrderBy(SortPing).ToList())
+            {
+                if (ct.IsCancellationRequested) return null;
+                string key = candidate.OutboundJson;
+                if (string.IsNullOrEmpty(key) || !tried.Add(key)) continue;
+                string testingPlace = !string.IsNullOrWhiteSpace(candidate.CountryCode) ? candidate.CountryCode
+                                    : !string.IsNullOrWhiteSpace(candidate.Country) ? candidate.Country
+                                    : "?";
+                LogLine($"testing {SortPing(candidate)} ms ({testingPlace})");
+                var stability = alternate
+                    ? await ConfigTester.TestTcpStabilityAsync(
+                        key, cfg, ct, StabilityDurationMs, StabilityIntervalMs, null, adapterIp)
+                    : await ConfigTester.TestUdpStabilityAsync(
+                        key, cfg, ct, StabilityDurationMs, FlowIntervalMs, null, adapterIp, stun: true, gameLike: true);
+                Report(Math.Min(0.95, 0.6 + 0.35 * tried.Count / (double)Math.Max(1, collected.Count)));
+                int tier = QualityTier(candidate, stability);
+                if (tier == TierRejected) continue;
+                string raw = string.IsNullOrWhiteSpace(candidate.Link) ? candidate.OutboundJson : candidate.Link;
+                string chained = raw;
+                if (alternate)
+                {
+                    string where = string.IsNullOrWhiteSpace(candidate.CountryCode) ? "no country" : candidate.CountryCode;
+                    string exitRaw = PickExit(candidate.CountryCode, out bool exactExit, out string exitReason, out string exitCode);
+                    if (exitRaw.Length == 0)
                     {
-                        string where = string.IsNullOrWhiteSpace(candidate.CountryCode) ? "no country" : candidate.CountryCode;
-                        string exitRaw = PickExit(candidate.CountryCode, out bool exactExit, out string exitReason, out string exitCode);
-                        if (exitRaw.Length == 0)
-                        {
-                            LogLine($"{where} -> kept the plain config ({exitReason})");
-                        }
-                        else
-                        {
-                            chained = ConfigConverter.BuildChain(raw, exitRaw);
-                            LogLine(exactExit
-                                ? $"{where} -> exit node {exitCode} (chained)"
-                                : $"{where} -> no {where} exit node, nearest is {exitCode} (chained)");
-                        }
+                        LogLine($"{where} -> kept the plain config ({exitReason})");
                     }
-                    bool carries = AppRulesCanCarry(cfg, chained);
-                    if (!carries && !string.Equals(chained, raw, StringComparison.Ordinal))
+                    else
                     {
-                        LogLine("the chain was refused by sing-box, kept the plain config");
-                        chained = raw;
-                        carries = AppRulesCanCarry(cfg, raw);
-                    }
-                    if (!carries) continue;
-                    var quality = new QualityCandidate
-                    {
-                        Tier = tier,
-                        Ping = SortPing(candidate),
-                        FlowPingMs = stability.AvgPingMs,
-                        Rate = (int)Math.Round(stability.SuccessRate * 100),
-                        Ok = stability.Ok,
-                        Sent = stability.Sent,
-                        JitterMs = stability.JitterMs,
-                        LargeOk = stability.LargeOk,
-                        LargeSent = stability.LargeSent,
-                        Place = testingPlace,
-                        Result = BuildResult(candidate, stability, chained)
-                    };
-                    bool wins = IsBetter(quality, best);
-                    if (wins) best = quality;
-                    if (tier >= TierUsable)
-                    {
-                        LogLine($"{quality.Ping} ms ({testingPlace}) sits at tier {tier} - " +
-                                $"jitter {Math.Round(stability.JitterMs)} ms{LargeDetail(quality.LargeOk, quality.LargeSent)}");
-                    }
-                    if (tier == TierExcellent && wins)
-                    {
-                        LogLine($"accepted {quality.Ping} ms ({testingPlace}) - tier 0, {quality.Rate}% ({quality.Ok}/{quality.Sent}), " +
-                                $"jitter {Math.Round(stability.JitterMs)} ms{LargeDetail(quality.LargeOk, quality.LargeSent)}");
-                        Report(1.0);
-                        return quality.Result;
+                        chained = ConfigConverter.BuildChain(raw, exitRaw);
+                        LogLine(exactExit
+                            ? $"{where} -> exit node {exitCode} (chained)"
+                            : $"{where} -> no {where} exit node, nearest is {exitCode} (chained)");
                     }
                 }
-
-                if (collected.Count >= WorkingGoal)
+                bool carries = AppRulesCanCarry(cfg, chained);
+                if (!carries && !string.Equals(chained, raw, StringComparison.Ordinal))
                 {
-                    LogLine($"no tier 0 config in {collected.Count}, using the best tested");
-                    return TakeFallback();
+                    LogLine("the chain was refused by sing-box, kept the plain config");
+                    chained = raw;
+                    carries = AppRulesCanCarry(cfg, raw);
                 }
-
-                if (exhausted)
+                if (!carries) continue;
+                var quality = new QualityCandidate
                 {
-                    LogLine(collected.Count == 0
-                        ? $"no working config found ({sourcesRead} source(s) read)"
-                        : $"no tier 0 config in {collected.Count} found, using the best tested");
-                    return TakeFallback();
+                    Tier = tier,
+                    Ping = SortPing(candidate),
+                    FlowPingMs = stability.AvgPingMs,
+                    Rate = (int)Math.Round(stability.SuccessRate * 100),
+                    Ok = stability.Ok,
+                    Sent = stability.Sent,
+                    JitterMs = stability.JitterMs,
+                    LargeOk = stability.LargeOk,
+                    LargeSent = stability.LargeSent,
+                    Place = testingPlace,
+                    Result = BuildResult(candidate, stability, chained)
+                };
+                bool wins = IsBetter(quality, best);
+                if (wins) best = quality;
+                if (tier >= TierUsable)
+                {
+                    LogLine($"{quality.Ping} ms ({testingPlace}) sits at tier {tier} - " +
+                            $"jitter {Math.Round(stability.JitterMs)} ms{LargeDetail(quality.LargeOk, quality.LargeSent)}");
+                }
+                if (tier == TierExcellent && wins)
+                {
+                    LogLine($"accepted {quality.Ping} ms ({testingPlace}) - tier 0, {quality.Rate}% ({quality.Ok}/{quality.Sent}), " +
+                            $"jitter {Math.Round(stability.JitterMs)} ms{LargeDetail(quality.LargeOk, quality.LargeSent)}");
+                    Report(1.0);
+                    return quality.Result;
                 }
             }
-            return null;
+
+            if (collected.Count == 0)
+            {
+                LogLine($"no working config found ({sourcesRead} source(s) read)");
+                return null;
+            }
+
+            LogLine($"no tier 0 config in {collected.Count}, using the best tested");
+            return TakeFallback();
         }
 
         internal static bool SingboxCannotDial(string config)
@@ -309,10 +311,6 @@ namespace CrimsonX.Services
             }
             catch { return false; }
         }
-
-        public static bool EnoughToTest(int collectedCount, int sourcesRead)
-            => collectedCount >= WorkingGoal
-               || (collectedCount >= MinimumUsable && sourcesRead >= PatientSources);
 
         internal static List<string> Shuffled(IEnumerable<string> items)
         {

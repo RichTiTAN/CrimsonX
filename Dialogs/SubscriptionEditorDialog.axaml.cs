@@ -31,27 +31,29 @@ namespace CrimsonX.Dialogs
     public partial class SubscriptionEditorDialog : Window
     {
         private readonly AppSubscriptionEntry? _existing;
+        private readonly List<string> _existingConfigs;
         private bool _busy;
 
-        public SubscriptionEditorDialog() : this(null)
+        public SubscriptionEditorDialog() : this(null, null)
         {
         }
 
-        public SubscriptionEditorDialog(AppSubscriptionEntry? existing)
+        public SubscriptionEditorDialog(AppSubscriptionEntry? existing, IReadOnlyList<string>? existingConfigs = null)
         {
             _existing = existing;
+            _existingConfigs = existingConfigs == null ? new List<string>() : new List<string>(existingConfigs);
             InitializeComponent();
             ApplyLanguage();
             Populate();
         }
 
-        public static Task<SubscriptionEditorResult?> ShowAsync(AppSubscriptionEntry? existing)
+        public static Task<SubscriptionEditorResult?> ShowAsync(AppSubscriptionEntry? existing, IReadOnlyList<string>? existingConfigs = null)
         {
             var owner = MainWindow.Instance;
             if (owner == null) return Task.FromResult<SubscriptionEditorResult?>(null);
             return Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                var dialog = new SubscriptionEditorDialog(existing);
+                var dialog = new SubscriptionEditorDialog(existing, existingConfigs);
                 return await dialog.ShowDialog<SubscriptionEditorResult?>(owner);
             });
         }
@@ -115,7 +117,7 @@ namespace CrimsonX.Dialogs
                     Kind = SubscriptionKind.Local,
                     Name = name,
                     Url = "",
-                    Configs = _existing == null ? new List<string>() : new List<string>(_existing.Configs)
+                    Configs = _existing == null ? new List<string>() : new List<string>(_existingConfigs)
                 });
                 return;
             }
@@ -136,7 +138,7 @@ namespace CrimsonX.Dialogs
             List<string> configs;
             if (!needsFetch)
             {
-                configs = new List<string>(_existing!.Configs);
+                configs = new List<string>(_existingConfigs);
             }
             else
             {

@@ -56,6 +56,7 @@ namespace CrimsonX.Controls
             "LAUNCH ON START-UP", "AUTO-CONNECT", "START MINIMIZED", 
             "MINIMIZE TO TRAY", "CUSTOM CONFIGS", 
             "DISABLE BACKGROUND CHECK", "DISABLE SEAMLESS SWAP",
+            "DPI BYPASS", "DEBUG MODE", "DISABLE ALL ANIMATIONS",
             "UDP CAPABLE NODES"
         };
 
@@ -110,6 +111,9 @@ namespace CrimsonX.Controls
                 case "CUSTOM CONFIGS": return CrimsonX.Localization.AppStrings.CustomConfigsTitle;
                 case "DISABLE BACKGROUND CHECK": return CrimsonX.Localization.AppStrings.DisableBackgroundChecks;
                 case "DISABLE SEAMLESS SWAP": return CrimsonX.Localization.AppStrings.DisableRefreshTimer;
+                case "DPI BYPASS": return CrimsonX.Localization.AppStrings.DpiBypassTitle;
+                case "DEBUG MODE": return CrimsonX.Localization.AppStrings.DebugMode;
+                case "DISABLE ALL ANIMATIONS": return CrimsonX.Localization.AppStrings.DisableAllAnimations;
                 default: return key;
             }
         }
@@ -137,6 +141,8 @@ namespace CrimsonX.Controls
                 case "CUSTOM CONFIGS": return CrimsonX.Localization.AppStrings.TtCustomConfigs;
                 case "DISABLE BACKGROUND CHECK": return CrimsonX.Localization.AppStrings.TtDisableBackgroundChecks;
                 case "DISABLE SEAMLESS SWAP": return CrimsonX.Localization.AppStrings.TtDisableRefreshTimer;
+                case "DPI BYPASS": return CrimsonX.Localization.AppStrings.TtDpiBypass;
+                case "DISABLE ALL ANIMATIONS": return CrimsonX.Localization.AppStrings.TtDisableAllAnimations;
                 default: return null;
             }
         }
@@ -172,6 +178,9 @@ namespace CrimsonX.Controls
                 "CUSTOM CONFIGS" => "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z",
                 "DISABLE BACKGROUND CHECK" => "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z",
                 "DISABLE SEAMLESS SWAP" => "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z",
+                "DPI BYPASS" => "M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9L10,17Z",
+                "DEBUG MODE" => "M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z",
+                "DISABLE ALL ANIMATIONS" => "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M9,7H11V17H9V7M13,7H15V17H13V7Z",
                 _ => ""
             };
             if (string.IsNullOrEmpty(pathData)) return null;
@@ -225,7 +234,6 @@ namespace CrimsonX.Controls
             _togQSCfg1 = this.FindControl<ToggleSwitch>("togQSCfg1");
             _togQSCfg2 = this.FindControl<ToggleSwitch>("togQSCfg2");
             _btnSubmit = this.FindControl<Button>("btnQSSubmit");
-            Pages.SettingsPage.Instance?.AttachQuickSettingsConfigBoxes(_cbCfg1, _cbCfg2);
             _btnSlot1 = this.FindControl<Button>("btnSlot1")!;
             _btnSlot2 = this.FindControl<Button>("btnSlot2")!;
             _lblSlot1 = this.FindControl<TextBlock>("lblSlot1")!;
@@ -246,6 +254,7 @@ namespace CrimsonX.Controls
             PopulatePopupItems(_panPopupSlot2Items, 2);
             this.AttachedToVisualTree += (s, e) =>
             {
+                Pages.SettingsPage.Instance?.AttachQuickSettingsConfigBoxes(_cbCfg1, _cbCfg2);
                 RefreshUI();
                 if (_toggleRefreshTimer == null)
                 {
@@ -268,9 +277,11 @@ namespace CrimsonX.Controls
             var categories = new Dictionary<string, List<string>>
             {
                 { "START-UP", new List<string> { "LAUNCH ON START-UP", "AUTO-CONNECT", "START MINIMIZED", "MINIMIZE TO TRAY" } },
-                { "SPLIT TUNNELING", new List<string> { "DIRECT UDP" } },
-                { "SYSTEM", new List<string> { "DISABLE BACKGROUND CHECK", "DISABLE SEAMLESS SWAP" } },
-                { "CONNECTION", new List<string> { "XRAY EXIT-NODE", "BIND ADAPTER", "LOAD BALANCE ADAPTERS", "UDP CAPABLE NODES", "DOH", "SYSTEM DNS", "LAN CONNECTIONS", "CUSTOM CONFIGS" } }
+                { "CONNECTION", new List<string> { "CUSTOM CONFIGS", "XRAY EXIT-NODE", "BIND ADAPTER", "DOH", "SYSTEM DNS" } },
+                { "PERSONALIZATION", new List<string> { "DISABLE ALL ANIMATIONS" } },
+                { "SYSTEM", new List<string> { "DISABLE BACKGROUND CHECK", "DISABLE SEAMLESS SWAP", "DEBUG MODE" } },
+                { "ADVANCED SETTINGS", new List<string> { "DPI BYPASS", "LAN CONNECTIONS", "LOAD BALANCE ADAPTERS", "UDP CAPABLE NODES" } },
+                { "SPLIT TUNNELING", new List<string> { "DIRECT UDP" } }
             };
             foreach (var category in categories)
             {
@@ -343,6 +354,8 @@ namespace CrimsonX.Controls
                 case "SPLIT TUNNELING": return CrimsonX.Localization.AppStrings.NavSplitTunneling;
                 case "SYSTEM": return CrimsonX.Localization.AppStrings.SectionSystem;
                 case "CONNECTION": return CrimsonX.Localization.AppStrings.SectionConnection;
+                case "PERSONALIZATION": return CrimsonX.Localization.AppStrings.SectionPersonalization;
+                case "ADVANCED SETTINGS": return CrimsonX.Localization.AppStrings.SectionAdvancedSettings;
                 default: return key;
             }
         }
@@ -386,25 +399,29 @@ namespace CrimsonX.Controls
         private ToggleSwitch? GetOriginalToggle(string name)
         {
             if (MainWindow.Instance == null) return null;
-            if (Pages.SettingsPage.Instance == null) return null;
+            var page = Pages.SettingsPage.Instance;
+            if (page == null) return null;
             switch (name)
             {
                 case "DIRECT UDP": return Pages.SplitTunnelPage.Instance?.FindControl<ToggleSwitch>("togDirectUDP");
-                case "XRAY EXIT-NODE": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togXrayExitNode");
-                case "BIND ADAPTER": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togAdapterBinding");
-                case "LOAD BALANCE ADAPTERS": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togLoadBalance");
-                case "UDP CAPABLE NODES": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togUdpCapable");
-                case "DOH": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togDnsSettings");
-                case "SYSTEM DNS": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togSysDns");
-                case "AD BLOCKER": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("btnAdBlockTog");
-                case "LAN CONNECTIONS": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("btnLanTog");
-                case "LAUNCH ON START-UP": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("btnBootTog");
-                case "AUTO-CONNECT": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("btnAutoTog");
-                case "START MINIMIZED": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("btnStartMinTog");
-                case "MINIMIZE TO TRAY": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("btnTrayTog");
-                case "CUSTOM CONFIGS": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togCustomConfigs");
-                case "DISABLE BACKGROUND CHECK": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togDisableBgChecks");
-                case "DISABLE SEAMLESS SWAP": return Pages.SettingsPage.Instance.FindControl<ToggleSwitch>("togDisableRefreshTimer");
+                case "XRAY EXIT-NODE": return page.FindSettingControl<ToggleSwitch>("togXrayExitNode");
+                case "BIND ADAPTER": return page.FindSettingControl<ToggleSwitch>("togAdapterBinding");
+                case "LOAD BALANCE ADAPTERS": return page.FindSettingControl<ToggleSwitch>("togLoadBalance");
+                case "UDP CAPABLE NODES": return page.FindSettingControl<ToggleSwitch>("togUdpCapable");
+                case "DOH": return page.FindSettingControl<ToggleSwitch>("togDnsSettings");
+                case "SYSTEM DNS": return page.FindSettingControl<ToggleSwitch>("togSysDns");
+                case "AD BLOCKER": return page.FindSettingControl<ToggleSwitch>("btnAdBlockTog");
+                case "LAN CONNECTIONS": return page.FindSettingControl<ToggleSwitch>("btnLanTog");
+                case "LAUNCH ON START-UP": return page.FindSettingControl<ToggleSwitch>("btnBootTog");
+                case "AUTO-CONNECT": return page.FindSettingControl<ToggleSwitch>("btnAutoTog");
+                case "START MINIMIZED": return page.FindSettingControl<ToggleSwitch>("btnStartMinTog");
+                case "MINIMIZE TO TRAY": return page.FindSettingControl<ToggleSwitch>("btnTrayTog");
+                case "CUSTOM CONFIGS": return page.FindSettingControl<ToggleSwitch>("togCustomConfigs");
+                case "DISABLE BACKGROUND CHECK": return page.FindSettingControl<ToggleSwitch>("togDisableBgChecks");
+                case "DISABLE SEAMLESS SWAP": return page.FindSettingControl<ToggleSwitch>("togDisableRefreshTimer");
+                case "DPI BYPASS": return page.FindSettingControl<ToggleSwitch>("togDpiBypass");
+                case "DEBUG MODE": return page.FindSettingControl<ToggleSwitch>("btnDebugTog");
+                case "DISABLE ALL ANIMATIONS": return page.FindSettingControl<ToggleSwitch>("togPauseAllAnimations");
             }
             return null;
         }

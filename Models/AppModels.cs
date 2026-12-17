@@ -22,8 +22,8 @@ namespace CrimsonX.Models
         public string CustomConfig2 { get; set; } = "";
         public bool CustomConfig1Enabled { get; set; } = true;
         public bool CustomConfig2Enabled { get; set; } = true;
-        public bool FetchConfigWhenOneProvided { get; set; } = false;
-        public bool EnableCustomConfigObfuscation { get; set; } = false;
+        public bool CustomConfig1Auto { get; set; } = false;
+        public bool CustomConfig2Auto { get; set; } = false;
         public bool EnableDpiBypass { get; set; } = false;
         public string DpiBypassPreset { get; set; } = "balanced";
         public bool ShowIpsecProfileButton { get; set; } = false;
@@ -87,6 +87,10 @@ namespace CrimsonX.Models
 
         public bool ExitNodeAuto { get; set; } = false;
 
+        public bool ExitNodeMigrated { get; set; } = false;
+
+        public string ProtonCountry { get; set; } = "";
+
         public string QuickSetting1 { get; set; } = "CUSTOM CONFIGS";
         public string QuickSetting2 { get; set; } = "AUTO-CONNECT";
 
@@ -97,11 +101,14 @@ namespace CrimsonX.Models
         public string SelectedAdapterIp { get; set; } = "";
 
         public bool EnableWarp { get; set; } = false;
+        public string WarpEngine { get; set; } = "usque";
+        public bool WarpEngineChosen { get; set; } = false;
         public string WarpProtocol { get; set; } = "masque-h2";
         public string WarpFamily { get; set; } = "dual";
         public bool WarpFamilyChosen { get; set; } = false;
         public bool WarpSniCustom { get; set; } = false;
         public string WarpSni { get; set; } = "";
+        public int WarpConnections { get; set; } = 1;
 
         public bool EnableLoadBalanceAdapters { get; set; } = false;
 

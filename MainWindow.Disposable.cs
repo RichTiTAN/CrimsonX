@@ -51,7 +51,6 @@ public partial class MainWindow : IDisposable
         // ── Release page/control singletons 
         Pages.SettingsPage.ClearInstance();
         Pages.SplitTunnelPage.ClearInstance();
-        Pages.ThemesPage.ClearInstance();
         Pages.AboutPage.ClearInstance();
         Controls.AnimatedBackground.ClearInstance();
         Controls.QuickSettingsPanel.ClearInstance();

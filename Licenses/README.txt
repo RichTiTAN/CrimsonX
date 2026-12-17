@@ -8,6 +8,7 @@ its file here and lists its upstream project.
   sing-box-LICENSE.txt                  sing-box
   amnezia-box-LICENSE.txt               amnezia-box (AmneziaWG support)
   crimsonipsec-THIRD-PARTY-NOTICES.txt  crimsonipsec (IKEv2 engine)
+  usque-MIT.txt                         usque-headless (Cloudflare WARP MASQUE engine)
   Avalonia-MIT.txt                      Avalonia UI
   Newtonsoft.Json-MIT.txt               Newtonsoft.Json
   dotnet-runtime-MIT.txt                .NET runtime

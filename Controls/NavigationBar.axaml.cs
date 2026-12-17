@@ -20,6 +20,7 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using CrimsonX.Models;
 using CrimsonX.Services;
+using CrimsonX.Services.Proton;
 
 namespace CrimsonX.Controls;
 
@@ -58,6 +59,43 @@ public class LocationOption : INotifyPropertyChanged
     public Avalonia.Media.Geometry? IconGeometry { get; set; }
 
     public bool HasIcon => IconGeometry != null;
+
+    public IImage? ProtonImage { get; set; }
+
+    public bool HasProtonImage => ProtonImage != null;
+}
+
+internal static class ProtonMark
+{
+    private static IImage? _image;
+    private static bool _loaded;
+
+    public static IImage? Image
+    {
+        get
+        {
+            if (_loaded) return _image;
+            _loaded = true;
+            try
+            {
+                var uri = new Uri("avares://CrimsonX/Assets/Proton/proton-vpn.webp");
+                using var stream = Avalonia.Platform.AssetLoader.Open(uri);
+                _image = new Avalonia.Media.Imaging.Bitmap(stream);
+            }
+            catch (Exception ex)
+            {
+                _image = null;
+                CrimsonX.Services.SimpleLogger.Log($"[Proton] the mark could not be loaded: {ex.Message}");
+            }
+            return _image;
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        _loaded = false;
+        _image = null;
+    }
 }
 
 internal static class LocationIcons
@@ -65,6 +103,8 @@ internal static class LocationIcons
     public static readonly Avalonia.Media.Geometry? Auto = Avalonia.Media.StreamGeometry.Parse("M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z");
 
     public static readonly Avalonia.Media.Geometry? Custom = Avalonia.Media.StreamGeometry.Parse("M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z");
+
+    public static readonly Avalonia.Media.Geometry? Refresh = Avalonia.Media.StreamGeometry.Parse("M17.65 6.35C16.2 4.9 14.21 4 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z");
 }
 
 internal static class LocationFlags
@@ -161,23 +201,44 @@ public partial class NavigationBar : UserControl
 
     public event EventHandler<bool>? AdBlockerToggled;
 
+    public event EventHandler<bool>? ProfilesOverlayToggled;
+
+    public Control? ProfilesNavAnchor => this.FindControl<ToggleButton>("btnNavProfiles");
+
+    internal bool IsLocationsPopupOpen => this.FindControl<Popup>("LocationsPopup")?.IsOpen == true;
+
+    private RadioButton? _checkedNavRadio;
+
+    private bool _syncingProfilesTile;
+
     private bool _syncingAdBlocker;
 
     private static readonly IBrush AdBlockShieldIdle = new SolidColorBrush(Color.Parse("#909090"));
 
     private static readonly IBrush AdBlockShieldOn = new SolidColorBrush(Color.Parse("#68D391"));
 
-    private bool _themesTabOpen;
-
     private string _mode = "REGIONS";
 
     public NavigationBar()
     {
         InitializeComponent();
+        _checkedNavRadio = this.FindControl<RadioButton>("btnNavHome");
         var lstLocations = this.FindControl<ItemsControl>("lstLocations");
         if (lstLocations != null) lstLocations.ItemsSource = LocationOptions;
         CountryExitFeed.Changed += OnCountryFeedChanged;
+        ProtonLocations.Changed += OnProtonLocationsChanged;
         LocationFlags.Preload(CountryExitFeed.Nodes.Select(node => node.Code));
+    }
+
+    private void OnProtonLocationsChanged()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            LocationFlags.Preload(ProtonLocations.Codes);
+            var popup = this.FindControl<Popup>("LocationsPopup");
+            if (popup?.IsOpen == true && CountriesMode) RefreshLocationOptions();
+            CrimsonX.Pages.SettingsPage.Instance?.RefreshProtonCard();
+        });
     }
 
     private void OnCountryFeedChanged()
@@ -198,11 +259,10 @@ public partial class NavigationBar : UserControl
     {
         SetTip("btnNavHome", CrimsonX.Localization.AppStrings.NavHome);
         SetTip("btnNavSplit", CrimsonX.Localization.AppStrings.NavSplitTunneling);
-        SetTip("btnNavThemes", CrimsonX.Localization.AppStrings.NavThemes);
         SetTip("btnNavUdp", CrimsonX.Localization.AppStrings.UdpScannerTitle);
         SetTip("btnNavLocations", CrimsonX.Localization.AppStrings.LocationsTitle);
         SetTip("btnNavAppsGames", CrimsonX.Localization.AppStrings.NavAppsGames);
-        SetTip("btnNavSettings", CrimsonX.Localization.AppStrings.NavSettings);
+       SetTip("btnNavProfiles", CrimsonX.Localization.AppStrings.NavProfiles);        SetTip("btnNavSettings", CrimsonX.Localization.AppStrings.NavSettings);
         SetTip("btnNavAdBlock", CrimsonX.Localization.AppStrings.AdBlocker);
         var modeRegions = this.FindControl<TextBlock>("lblLocModeRegions");
         if (modeRegions != null) modeRegions.Text = CrimsonX.Localization.AppStrings.LocationsRegions;
@@ -250,21 +310,6 @@ public partial class NavigationBar : UserControl
     {
         var icon = this.FindControl<PathIcon>("adBlockIcon");
         if (icon != null) icon.Foreground = enabled ? AdBlockShieldOn : AdBlockShieldIdle;
-    }
-
-    // Themes tile colour
-
-    public static IBrush? ThemesIconBrush(bool selected) => selected ? Brushes.White : null;
-
-    public void ApplyTheme() => ShowThemeIcon();
-
-    private void ShowThemeIcon()
-    {
-        var icon = this.FindControl<PathIcon>("themeNavIcon");
-        if (icon == null) return;
-        var brush = ThemesIconBrush(_themesTabOpen);
-        if (brush == null) icon.ClearValue(PathIcon.ForegroundProperty);
-        else               icon.Foreground = brush;
     }
 
     // Locations overlay
@@ -316,15 +361,19 @@ public partial class NavigationBar : UserControl
         {
             bool sourceIsCustom = string.Equals(cfg.ExitNodeSource, "CUSTOM", StringComparison.OrdinalIgnoreCase);
             bool auto = cfg.ExitNodeAuto == true;
-            bool exitOn = cfg.EnableV2rayChain == true;
-            string chosen = (cfg.ExitNodeCountry ?? "").Trim();
+            bool sourceIsDefault = string.Equals(cfg.ExitNodeSource, "DEFAULT", StringComparison.OrdinalIgnoreCase);
+            bool sourceIsProton = string.Equals(cfg.ExitNodeSource, "PROTON", StringComparison.OrdinalIgnoreCase);
+            string own = (cfg.ExitNodeCountry ?? "").Trim();
+            string chosen = (cfg.ProtonCountry ?? "").Trim();
             foreach (var option in LocationOptions)
             {
                 option.IsSelected = option.Kind switch
                 {
                     "auto" => auto,
                     "custom" => sourceIsCustom && !auto,
-                    "country" => !sourceIsCustom && exitOn
+                    "country" => sourceIsDefault && !auto
+                                 && string.Equals(option.Tag, own, StringComparison.OrdinalIgnoreCase),
+                    "proton-country" => sourceIsProton && !auto
                                  && string.Equals(option.Tag, chosen, StringComparison.OrdinalIgnoreCase),
                     _ => false
                 };
@@ -377,11 +426,13 @@ public partial class NavigationBar : UserControl
 
     private void BuildCountryOptions(AppConfig? cfg)
     {
-        bool sourceIsCustom = cfg == null
-            || string.Equals(cfg.ExitNodeSource, "CUSTOM", StringComparison.OrdinalIgnoreCase);
+        bool sourceIsDefault = string.Equals(cfg?.ExitNodeSource, "DEFAULT", StringComparison.OrdinalIgnoreCase);
+        bool sourceIsProton = string.Equals(cfg?.ExitNodeSource, "PROTON", StringComparison.OrdinalIgnoreCase);
         bool auto = cfg?.ExitNodeAuto == true;
-        bool exitOn = cfg?.EnableV2rayChain == true;
-        string chosen = (cfg?.ExitNodeCountry ?? "").Trim();
+        string ownCountry = (cfg?.ExitNodeCountry ?? "").Trim();
+        string protonCountry = (cfg?.ProtonCountry ?? "").Trim();
+        bool persian = CrimsonX.Localization.AppStrings.IsPersian;
+
         LocationOptions.Add(new LocationOption
         {
             Kind = "auto",
@@ -398,35 +449,50 @@ public partial class NavigationBar : UserControl
                 Tag = CustomTag,
                 DisplayName = CrimsonX.Localization.AppStrings.ExitNodeCustomRow,
                 IconGeometry = LocationIcons.Custom,
-                IsSelected = sourceIsCustom && !auto,
+                IsSelected = string.Equals(cfg?.ExitNodeSource, "CUSTOM", StringComparison.OrdinalIgnoreCase) && !auto,
             });
         }
+
         var allowed = CountryExitFeed.AllowedContinents(cfg);
-        bool persian = CrimsonX.Localization.AppStrings.IsPersian;
-        var nodes = CountryExitFeed.DisplayOrder(
-            CountryExitFeed.Nodes.Where(node => CountryExitFeed.IsVisible(node, allowed)), persian);
-        foreach (var node in nodes)
+        var own = CountryExitFeed.Nodes.Where(node => CountryExitFeed.IsVisible(node, allowed));
+        var protonCodes = CountryExitFeed.FilterCodes(ProtonLocations.Codes, allowed, sourceIsProton ? protonCountry : "");
+        foreach (var row in ExitLocationList.Build(own, protonCodes, persian, sourceIsProton ? protonCountry : ownCountry))
         {
+            bool proton = row.IsProton;
             LocationOptions.Add(new LocationOption
             {
-                Kind = "country",
-                Tag = node.Code,
-                FlagCode = node.Code,
-                FlagImage = LocationFlags.For(node.Code),
-                DisplayName = CountryExitFeed.DisplayName(node, persian),
-                IsSelected = !sourceIsCustom && exitOn
-                             && string.Equals(node.Code, chosen, StringComparison.OrdinalIgnoreCase),
+                Kind = proton ? "proton-country" : "country",
+                Tag = row.Code,
+                FlagCode = row.Code,
+                FlagImage = LocationFlags.For(row.Code),
+                ProtonImage = proton ? ProtonMark.Image : null,
+                DisplayName = row.DisplayName,
+                IsSelected = proton
+                    ? sourceIsProton && !auto && string.Equals(row.Code, protonCountry, StringComparison.OrdinalIgnoreCase)
+                    : sourceIsDefault && !auto && string.Equals(row.Code, ownCountry, StringComparison.OrdinalIgnoreCase),
             });
         }
-        if (LocationOptions.All(o => o.Kind != "country"))
+
+        var codes = ProtonLocations.Codes;
+        if (ProtonLocations.Loading && codes.Count == 0)
         {
             LocationOptions.Add(new LocationOption
             {
                 Kind = "info",
                 Tag = "",
-                DisplayName = CountryExitFeed.Loaded
-                    ? CrimsonX.Localization.AppStrings.ExitNodeNoCountries
-                    : CrimsonX.Localization.AppStrings.ExitNodeFetching,
+                DisplayName = CrimsonX.Localization.AppStrings.ProtonFetching,
+            });
+        }
+        else if (codes.Count == 0 || ProtonLocations.LastError.Length > 0)
+        {
+            LocationOptions.Add(new LocationOption
+            {
+                Kind = "fetch",
+                Tag = "fetch",
+                DisplayName = ProtonLocations.LastError.Length > 0
+                    ? CrimsonX.Localization.AppStrings.ProtonFetchRetryRow
+                    : CrimsonX.Localization.AppStrings.ProtonFetchRow,
+                IconGeometry = LocationIcons.Refresh,
             });
         }
     }
@@ -460,10 +526,11 @@ public partial class NavigationBar : UserControl
         if (tile == null || popup == null) return;
         if (tile.IsChecked == true)
         {
+            MainWindow.Instance?.CloseProfilePopup();
             CrimsonX.Pages.SettingsPage.Instance?.ClosePopups();
             QuickSettingsPanel.Instance?.ClosePopups();
             RefreshLocationOptions();
-            if (CountriesMode) _ = RefreshCountryFeedAsync();
+            if (CountriesMode) _ = RefreshProtonLocationsAsync(force: false);
             popup.PlacementTarget = tile;
             if (popup.Child is Border card) card.Classes.Remove("popupOpen");
             popup.IsOpen = true;
@@ -539,7 +606,7 @@ public partial class NavigationBar : UserControl
             await Task.Delay(200);
         }
         popup.IsOpen = false;
-        ShowLightDismissLayer(visible: false);
+        if (MainWindow.Instance?.IsProfileOverlayOpen != true) ShowLightDismissLayer(visible: false);
     }
 
     public void ClosePopups() => _ = CloseLocationsAnimatedAsync();
@@ -552,7 +619,12 @@ public partial class NavigationBar : UserControl
         var window = MainWindow.Instance;
         var cfg = window?.Config;
         if (cfg == null) return;
-        if (option.Kind is "country" or "custom" or "auto")
+        if (option.Kind == "fetch")
+        {
+            _ = RefreshProtonLocationsAsync(force: true);
+            return;
+        }
+        if (option.Kind is "country" or "custom" or "auto" or "proton-country")
         {
             ApplyCountryPick(window!, cfg, option);
             return;
@@ -583,19 +655,34 @@ public partial class NavigationBar : UserControl
         _mode = mode;
         RefreshLocationOptions();
         window?.RequestConfigSave();
-        if (CountriesMode) _ = RefreshCountryFeedAsync();
+        if (CountriesMode) _ = RefreshProtonLocationsAsync(force: false);
     }
 
-    private async Task RefreshCountryFeedAsync()
+    private async Task RefreshProtonLocationsAsync(bool force)
     {
         var cfg = MainWindow.Instance?.Config;
         try
         {
             if (!CountryExitFeed.Loaded)
             {
-                await CountryExitFeed.RefreshAsync(cfg);
+                await CountryExitFeed.RefreshAsync(cfg).ConfigureAwait(false);
                 if (CountriesMode) RefreshLocationOptions();
             }
+        }
+        catch { }
+        try
+        {
+            if (force)
+            {
+                bool ok = await ProtonLocations.RefreshAsync(cfg, System.Threading.CancellationToken.None, force: true);
+                MainWindow.Instance?.ShowToast(ok
+                    ? CrimsonX.Localization.AppStrings.ToastProtonLocationsUpdated(ProtonLocations.Codes.Count)
+                    : CrimsonX.Localization.AppStrings.ToastProtonLocationsFailed(ProtonLocations.LastError),
+                    ok ? CrimsonX.ToastKind.Success : CrimsonX.ToastKind.Error);
+            }
+            else await ProtonLocations.EnsureLoadedAsync(cfg, System.Threading.CancellationToken.None);
+            if (CountriesMode) RefreshLocationOptions();
+            CrimsonX.Pages.SettingsPage.Instance?.RefreshProtonCard();
         }
         catch { }
     }
@@ -612,6 +699,21 @@ public partial class NavigationBar : UserControl
         {
             changed = CountryExitFeed.SelectAuto(cfg);
         }
+        else if (option.Kind == "proton-country")
+        {
+            string previous = (cfg.ProtonCountry ?? "").Trim();
+            string wanted = (option.Tag ?? "").Trim();
+            changed = !string.Equals(cfg.ExitNodeSource, "PROTON", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(previous, wanted, StringComparison.OrdinalIgnoreCase)
+                || !cfg.EnableV2rayChain
+                || cfg.ExitNodeAuto
+                || cfg.ExitNodeSuspended;
+            cfg.ProtonCountry = wanted;
+            cfg.ExitNodeSource = "PROTON";
+            cfg.ExitNodeAuto = false;
+            cfg.ExitNodeSuspended = false;
+            cfg.EnableV2rayChain = true;
+        }
         else
         {
             var node = CountryExitFeed.NodeFor(option.Tag);
@@ -622,13 +724,25 @@ public partial class NavigationBar : UserControl
         window.RequestConfigSave();
         if (changed && window.State.IsEngineRunning) window.SmartRestartXray();
         CrimsonX.Pages.SettingsPage.Instance?.RefreshExitNodePane();
-        if (option.Kind is "country" or "auto") ClosePopups();
+        if (option.Kind is "country" or "auto" or "proton-country") ClosePopups();
     }
 
     // Nav Selection
 
     public void SelectTab(string tag)
     {
+        if (tag == "Profiles")
+        {
+            if (_checkedNavRadio != null)
+            {
+                _checkedNavRadio.IsChecked = false;
+                _checkedNavRadio = null;
+            }
+            SetProfilesTabActive(true);
+            ClosePopups();
+            NavChanged?.Invoke(this, tag);
+            return;
+        }
         var radio = this.GetVisualDescendants()
                         .OfType<RadioButton>()
                         .FirstOrDefault(r => r.Tag is string candidate && candidate == tag)
@@ -638,20 +752,52 @@ public partial class NavigationBar : UserControl
         if (radio != null) radio.IsChecked = true;
     }
 
+    public void SetProfilesTabActive(bool active)
+    {
+        var tile = this.FindControl<ToggleButton>("btnNavProfiles");
+        if (tile == null) return;
+        if (active)
+        {
+            if (!tile.Classes.Contains("tabActive")) tile.Classes.Add("tabActive");
+        }
+        else
+        {
+            tile.Classes.Remove("tabActive");
+        }
+    }
+
+    public void SetProfilesOverlayOpen(bool open)
+    {
+        var tile = this.FindControl<ToggleButton>("btnNavProfiles");
+        if (tile == null || tile.IsChecked == open) return;
+        _syncingProfilesTile = true;
+        try
+        {
+            tile.IsChecked = open;
+        }
+        finally
+        {
+            _syncingProfilesTile = false;
+        }
+    }
+
+    private void ProfilesTile_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_syncingProfilesTile || sender is not ToggleButton tile) return;
+        bool open = tile.IsChecked == true;
+        if (open) ClosePopups();
+        ProfilesOverlayToggled?.Invoke(this, open);
+    }
+
     private void NavButton_Checked(object? sender, RoutedEventArgs e)
     {
-        if (sender is RadioButton rb)
+        if (sender is not RadioButton rb || rb.IsChecked != true) return;
+        if (rb.Tag is string tag)
         {
-            if (rb.IsChecked == true)
-            {
-                _themesTabOpen = rb.Tag is "Themes";
-                ShowThemeIcon();
-                ClosePopups();
-                if (rb.Tag is string tag)
-                {
-                    NavChanged?.Invoke(this, tag);
-                }
-            }
+            ClosePopups();
+            SetProfilesTabActive(false);
+            _checkedNavRadio = rb;
+            NavChanged?.Invoke(this, tag);
         }
     }
 }

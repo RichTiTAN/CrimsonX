@@ -34,8 +34,8 @@ namespace CrimsonX.Services
                 CustomConfig2 = config.CustomConfig2,
                 CustomConfig1Enabled = config.CustomConfig1Enabled,
                 CustomConfig2Enabled = config.CustomConfig2Enabled,
-                FetchConfigWhenOneProvided = config.FetchConfigWhenOneProvided,
-                EnableCustomConfigObfuscation = config.EnableCustomConfigObfuscation,
+                CustomConfig1Auto = config.CustomConfig1Auto,
+                CustomConfig2Auto = config.CustomConfig2Auto,
                 EnableDpiBypass = config.EnableDpiBypass,
                 DpiBypassPreset = DpiBypass.NormalizePreset(config.DpiBypassPreset),
                 ShowIpsecProfileButton = config.ShowIpsecProfileButton,
@@ -76,6 +76,8 @@ namespace CrimsonX.Services
                 ExitNodeCustomEnabled = config.ExitNodeCustomEnabled,
                 ExitNodeSuspended = config.ExitNodeSuspended,
                 ExitNodeAuto = config.ExitNodeAuto,
+                ExitNodeMigrated = config.ExitNodeMigrated,
+                ProtonCountry = config.ProtonCountry,
                 EnableAdapterBinding = config.EnableAdapterBinding,
                 SelectedAdapterName = config.SelectedAdapterName,
                 QuickSetting1 = config.QuickSetting1,
@@ -83,11 +85,14 @@ namespace CrimsonX.Services
                 LastAppVersion = config.LastAppVersion,
                 SelectedAdapterIp = config.SelectedAdapterIp,
                 EnableWarp = config.EnableWarp,
+                WarpEngine = config.WarpEngine,
+                WarpEngineChosen = config.WarpEngineChosen,
                 WarpProtocol = config.WarpProtocol,
                 WarpFamily = config.WarpFamily,
                 WarpFamilyChosen = config.WarpFamilyChosen,
                 WarpSniCustom = config.WarpSniCustom,
                 WarpSni = config.WarpSni,
+                WarpConnections = config.WarpConnections,
                 EnableUpstreamDoh = config.EnableUpstreamDoh,
                 UpstreamDohUrl = config.UpstreamDohUrl,
                 EnableSystemDns = config.EnableSystemDns,
@@ -200,14 +205,96 @@ namespace CrimsonX.Services
                 if (jobj["XrayBalancePolicy"] == null && jobj["HaProxyBalancePolicy"] != null)
                     config.XrayBalancePolicy = jobj.Value<string>("HaProxyBalancePolicy") ?? config.XrayBalancePolicy;
                 ConfigLoaded = true;
+                if (MigrateExitNodes(config))
+                {
+                    Save(config, state, cfgFile);
+                    SimpleLogger.Log("[Config] Legacy DEFAULT exit node moved to CUSTOM so the saved location keeps working.");
+                }
+                if (MigrateObfuscation(jobj, config))
+                {
+                    Save(config, state, cfgFile);
+                    SimpleLogger.Log("[Config] The legacy obfuscation switch was carried over to DPI bypass.");
+                }
+                if (MigrateCustomConfigAuto(jobj, config))
+                {
+                    Save(config, state, cfgFile);
+                    SimpleLogger.Log("[Config] The legacy fetch-when-one switch became the AUTO custom config slot.");
+                }
             }
             catch (Exception ex)
             {
                 ConfigLoaded = false;
                 SimpleLogger.Log(ex);
             }
+            NormalizeProtonExit(config);
             if (string.IsNullOrWhiteSpace(config.LastAppVersion)) Migrate(config, state, cfgFile);
             else config.LastAppVersion = UpdateService.AppVersion;
+        }
+
+        private static void NormalizeProtonExit(AppConfig config)
+        {
+            if (config == null) return;
+            if (!string.Equals(config.ExitNodeSource, "PROTON", System.StringComparison.OrdinalIgnoreCase)) return;
+            if (!string.IsNullOrWhiteSpace(config.ProtonCountry)) return;
+            config.ExitNodeSource = "DEFAULT";
+            config.ExitNodeAuto = true;
+            config.EnableV2rayChain = false;
+            config.V2rayChainJson = "";
+        }
+
+        internal static bool MigrateObfuscation(Newtonsoft.Json.Linq.JObject jobj, AppConfig config)
+        {
+            if (jobj == null || config == null) return false;
+            if (jobj.Value<bool?>("EnableCustomConfigObfuscation") != true) return false;
+            if (config.EnableDpiBypass) return false;
+            config.EnableDpiBypass = true;
+            return true;
+        }
+
+        internal static bool MigrateCustomConfigAuto(Newtonsoft.Json.Linq.JObject jobj, AppConfig config)
+        {
+            if (jobj == null || config == null) return false;
+            if (jobj.Value<bool?>("FetchConfigWhenOneProvided") != true) return false;
+            bool raw1 = !string.IsNullOrWhiteSpace(config.CustomConfig1);
+            bool raw2 = !string.IsNullOrWhiteSpace(config.CustomConfig2);
+            bool active1 = raw1 && config.CustomConfig1Enabled;
+            bool active2 = raw2 && config.CustomConfig2Enabled;
+            if (active1 && !raw2)
+            {
+                config.CustomConfig2Auto = true;
+                config.CustomConfig1Auto = false;
+                config.CustomConfig2Enabled = true;
+                config.EnableCustomConfigs = true;
+            }
+            else if (active2 && !raw1)
+            {
+                config.CustomConfig1Auto = true;
+                config.CustomConfig2Auto = false;
+                config.CustomConfig1Enabled = true;
+                config.EnableCustomConfigs = true;
+            }
+            return true;
+        }
+
+        internal static bool MigrateExitNodes(AppConfig config)
+        {
+            if (config == null || config.ExitNodeMigrated) return false;
+            string source = (config.ExitNodeSource ?? "").Trim();
+            bool legacy = source.Length == 0 || string.Equals(source, "DEFAULT", System.StringComparison.OrdinalIgnoreCase);
+            if (!legacy)
+            {
+                config.ExitNodeMigrated = true;
+                return true;
+            }
+            string chain = (config.V2rayChainJson ?? "").Trim();
+            if (chain.Length == 0) return false;
+            config.ExitNodeSource = "CUSTOM";
+            config.ExitNodeCustomJson = chain;
+            config.ExitNodeCustomEnabled = config.EnableV2rayChain;
+            config.ExitNodeAuto = false;
+            config.ExitNodeSuspended = false;
+            config.ExitNodeMigrated = true;
+            return true;
         }
 
         private static void Migrate(AppConfig config, AppState state, string cfgFile)

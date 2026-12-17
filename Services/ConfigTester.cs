@@ -601,20 +601,8 @@ namespace CrimsonX.Services
             return false;
         }
 
-        private static (string Name, string Ip) TestAdapter(AppConfig cfg)
-        {
-            if (cfg.EnableAdapterBinding)
-                return (cfg.SelectedAdapterName ?? "", (cfg.SelectedAdapterIp ?? "").Trim());
-            string ip = XrayConfigWriter.ProbeSendThrough(cfg);
-            foreach (string item in cfg.LoadBalanceAdapters ?? new List<string>())
-            {
-                if (string.IsNullOrWhiteSpace(item)) continue;
-                int at = item.LastIndexOf(" - ", StringComparison.Ordinal);
-                if (at > 0 && string.Equals(item[(at + 3)..].Trim(), ip, StringComparison.Ordinal))
-                    return (item[..at].Trim(), ip);
-            }
-            return ("", ip);
-        }
+        internal static (string Name, string Ip) TestAdapter(AppConfig cfg, Func<string, bool>? isAvailable = null)
+            => XrayConfigWriter.ProbeAdapter(cfg, isAvailable);
 
         public static async Task<ConfigTestResult> TestConfigAsync(string link, AppConfig cfg, CancellationToken ct, bool isWatchdog = false, bool fetchGeo = false, bool isActiveWatchdog = false, bool verifyFlow = false, WarpEndpoint? warp = null, bool logEachFlowPass = true)
         {

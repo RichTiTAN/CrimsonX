@@ -1,5 +1,5 @@
 CRIMSONX END USER LICENSE AGREEMENT
-Version 1.1 - Effective 25 November 2026
+Version 1.2 - Effective 17 December 2026
 
 PLEASE READ THIS AGREEMENT CAREFULLY. BY INSTALLING, COPYING OR USING THE
 SOFTWARE, OR BY CLICKING "I ACCEPT", YOU AGREE TO BE BOUND BY THIS EULA.
@@ -76,9 +76,13 @@ You must not:
       https://github.com/SagerNet/sing-box
     - amnezia-box (Amnezia's sing-box fork) - GNU GPL v3 with an additional
       naming condition - https://github.com/amnezia-vpn/amnezia-box
+      (CrimsonX fork: https://github.com/RichTiTAN/amnezia-box)
     - Aether - GNU AGPL v3 (including psiphon-tunnel-core and lyrebird under
       GPL v3) - https://github.com/CluvexStudio/Aether
+    - usque-headless (usque-app) - MIT - https://github.com/GeorgeXie2333/usque-app
+      (CrimsonX fork: https://github.com/RichTiTAN/usque-headless)
     - crimsonipsec / go-ipsec - MIT - https://github.com/n0madic/go-ipsec
+      (CrimsonX fork: https://github.com/RichTiTAN/crimsonipsec)
     - Avalonia UI - MIT - https://github.com/AvaloniaUI/Avalonia
     - Newtonsoft.Json - MIT - https://github.com/JamesNK/Newtonsoft.Json
     - .NET runtime - MIT - https://github.com/dotnet/runtime
@@ -90,7 +94,8 @@ You must not:
 7.3 The license texts are included with the Software (see
     THIRD-PARTY-NOTICES.txt and the LICENSES folders). Corresponding source
     for GPL, AGPL and MPL components is available from the upstream projects
-    and release pages listed above.
+    and release pages listed above, and for modified components from the
+    CrimsonX forks listed above.
 7.4 You must not use the names of the Third-Party Components or imply
     association with their authors except as permitted by their licenses.
 

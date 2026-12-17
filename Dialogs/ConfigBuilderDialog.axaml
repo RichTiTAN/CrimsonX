@@ -19,6 +19,12 @@
         Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif"
         KeyDown="Dialog_KeyDown">
 
+    <Window.Styles>
+        <Style Selector="ScrollViewer#svBuilderFields /template/ ScrollBar#PART_VerticalScrollBar">
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+    </Window.Styles>
+
     <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
         <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
         <Grid RowDefinitions="30,*,Auto,Auto">
@@ -29,21 +35,21 @@
                 <LayoutTransformControl.LayoutTransform>
                     <ScaleTransform ScaleX="0.8" ScaleY="0.8"/>
                 </LayoutTransformControl.LayoutTransform>
-                <Grid RowDefinitions="Auto,Auto,*" Margin="21,12,21,12">
+                <Grid RowDefinitions="Auto,Auto,*" Margin="21,12,0,12">
 
-                    <StackPanel Grid.Row="0" Spacing="6">
+                    <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,21,0">
                         <TextBlock x:Name="lblBuilderProtocol" Text="PROTOCOL" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" LetterSpacing="1"/>
                         <ComboBox x:Name="cmbBuilderProtocol" Height="30" HorizontalAlignment="Stretch"
                                   Background="#1A1C20" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4"
                                   Foreground="#E2E8F0" FontSize="12"/>
                     </StackPanel>
 
-                    <StackPanel x:Name="panBuilderSections" Grid.Row="1" Margin="0,18.75,0,0"
+                    <StackPanel x:Name="panBuilderSections" Grid.Row="1" Margin="0,18.75,21,0"
                                 Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center"/>
 
                     <ScrollViewer x:Name="svBuilderFields" Grid.Row="2" Margin="0,18.75,0,0"
                                   MaxHeight="560" VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="panBuilderFields" Spacing="0"/>
+                        <StackPanel x:Name="panBuilderFields" Spacing="0" Margin="0,0,21,0"/>
                     </ScrollViewer>
                 </Grid>
             </LayoutTransformControl>

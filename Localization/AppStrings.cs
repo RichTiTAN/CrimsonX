@@ -75,19 +75,37 @@ namespace CrimsonX.Localization
             if (c == null) return;
             if (IsPersian)
             {
-                var tb = new global::Avalonia.Controls.TextBlock
-                {
-                    Text            = text,
-                    FlowDirection   = global::Avalonia.Media.FlowDirection.RightToLeft,
-                    FontFamily      = new global::Avalonia.Media.FontFamily("Segoe UI"),
-                    TextWrapping    = global::Avalonia.Media.TextWrapping.Wrap,
-                    MaxWidth        = 300
-                };
+                var tb = ToolTipText(text);
                 ToolTip.SetTip(c, tb);
             }
             else
             {
                 ToolTip.SetTip(c, text);
+            }
+        }
+
+        public static global::Avalonia.Controls.TextBlock ToolTipText(string text)
+        {
+            var tb = new global::Avalonia.Controls.TextBlock { Text = text };
+            StyleToolTipText(tb);
+            return tb;
+        }
+
+        public static void StyleToolTipText(global::Avalonia.Controls.TextBlock tb)
+        {
+            if (IsPersian)
+            {
+                tb.FlowDirection = global::Avalonia.Media.FlowDirection.RightToLeft;
+                tb.FontFamily    = new global::Avalonia.Media.FontFamily("Segoe UI");
+                tb.TextWrapping  = global::Avalonia.Media.TextWrapping.Wrap;
+                tb.MaxWidth      = 300;
+            }
+            else
+            {
+                tb.ClearValue(global::Avalonia.Controls.TextBlock.FlowDirectionProperty);
+                tb.ClearValue(global::Avalonia.Controls.TextBlock.FontFamilyProperty);
+                tb.ClearValue(global::Avalonia.Controls.TextBlock.TextWrappingProperty);
+                tb.ClearValue(global::Avalonia.Controls.TextBlock.MaxWidthProperty);
             }
         }
 
@@ -101,9 +119,10 @@ namespace CrimsonX.Localization
 
         public static string NavAbout           => IsPersian ? "درباره ما" : "ABOUT";
 
-        public static string NavThemes          => IsPersian ? "تم ها" : "THEMES";
-
         public static string NavAppsGames       => IsPersian ? "برنامه ها و بازی ها" : "APPS & GAMES";
+        public static string NavProfiles        => IsPersian ? "پروفایل ها" : "PROFILES";
+
+        public static string ProfilesAddEdit    => IsPersian ? "افزودن/ویرایش" : "ADD/EDIT";
 
         // ── Home (Connect & Quick Settings) ──
 
@@ -213,6 +232,8 @@ namespace CrimsonX.Localization
 
         public static string GeoTimeout             => IsPersian ? "ناموفق"          : "Timeout";
 
+        public static string GeoUnknown             => IsPersian ? "نامشخص"          : "Unknown";
+
         public static string ToastPingFailed        => IsPersian ? "پینگ ناموفق بود" : "Ping failed";
 
         public static string ToastPingTimedOut      => IsPersian ? "زمان پینگ تمام شد" : "Ping timed out";
@@ -284,6 +305,125 @@ namespace CrimsonX.Localization
         public static string ExitNodeSourceUnavailable => IsPersian ? "منبع در دسترس نیست" : "SOURCE UNAVAILABLE";
 
         public static string ExitNodeNoCountries => IsPersian ? "کشوری یافت نشد" : "NO COUNTRIES";
+
+        public static string ProtonExitTitle => IsPersian ? "خروجی پروتون" : "PROTON EXIT";
+
+        public static string ProtonRefreshGuestButton => IsPersian ? "تازه سازی پروفایل مهمان" : "REFRESH GUEST PROFILE";
+
+        public static string ProtonStatusIdle => IsPersian
+            ? "در فهرست خروج، خودکار یا یک کشور را انتخاب کنید. نشست مهمان هنگام اتصال ساخته می شود."
+            : "Pick AUTO or a country in the exit list. The guest session is created on connect.";
+
+        public static string TtProtonRefreshGuest => IsPersian
+            ? "همین حالا از پروتون یک نشست مهمان تازه بگیرید. نتیجه موفق یا ناموفق اعلام می شود."
+            : "Ask Proton for a fresh guest session now. You are told whether it worked.";
+
+        public static string ProtonGuestRefreshing => IsPersian
+            ? "در حال گرفتن نشست مهمان تازه..."
+            : "Requesting a fresh guest session...";
+
+        public static string ProtonGuestRefreshed => IsPersian
+            ? "پروفایل مهمان تازه شد."
+            : "Guest profile refreshed.";
+
+        public static string ProtonGuestRefreshFailed(string reason) => IsPersian
+            ? $"تازه سازی پروفایل مهمان ناموفق بود — {reason}. پس از اتصال به برنامه دوباره تلاش کنید."
+            : $"Guest profile refresh failed — {reason}. Try again after connecting to the app.";
+
+        public static string ProtonLocationsLabel => IsPersian ? "مکان ها" : "LOCATIONS";
+
+        public static string ProtonFetchButton => IsPersian ? "دریافت مکان ها" : "FETCH LOCATIONS";
+
+        public static string TtProtonFetch => IsPersian
+            ? "فهرست مکان های سرورهای رایگان پروتون را همین حالا دریافت کنید."
+            : "Fetch the free Proton server locations now.";
+
+        public static string ProtonFetching => IsPersian ? "در حال دریافت مکان های پروتون..." : "FETCHING PROTON LOCATIONS...";
+
+        public static string ProtonLocationsUnavailable => IsPersian
+            ? "مکان های پروتون در دسترس نیستند. برای تلاش دوباره دریافت را بزنید."
+            : "Proton locations are unavailable. Tap FETCH to retry.";
+
+        public static string ProtonErrorTimeout => IsPersian
+            ? "پروتون به موقع پاسخ نداد"
+            : "Proton did not answer in time";
+
+        public static string ProtonErrorUnreachable => IsPersian
+            ? "ارتباط با پروتون برقرار نشد"
+            : "Proton could not be reached";
+
+        public static string ProtonErrorUnreachableDetail(string detail) => IsPersian
+            ? $"ارتباط با پروتون برقرار نشد ({detail})"
+            : $"Proton could not be reached ({detail})";
+
+        public static string ProtonErrorRefusedSession => IsPersian
+            ? "پروتون نشست مهمان را رد کرد (8004)"
+            : "Proton refused the guest session (8004)";
+
+        public static string ProtonErrorVerification => IsPersian
+            ? "پروتون درخواست تأیید انسانی کرد"
+            : "Proton asked for human verification";
+
+        public static string ProtonErrorRateLimited => IsPersian
+            ? "پروتون درخواست را محدود کرد؛ کمی بعد دوباره امتحان کنید"
+            : "Proton rate-limited the request; try again shortly";
+
+        public static string ProtonErrorCredentiallessDisabled => IsPersian
+            ? "نشست مهمان پروتون غیرفعال است"
+            : "Proton has disabled guest sessions";
+
+        public static string ProtonErrorRejected(int code) => IsPersian
+            ? $"پروتون درخواست را رد کرد (کد {code})"
+            : $"Proton rejected the request (code {code})";
+
+        public static string ProtonFetchFailed(string reason) => IsPersian
+            ? $"دریافت ناموفق — {reason} · پس از اتصال به برنامه دوباره تلاش کنید"
+            : $"FETCH FAILED — {reason} · try again after connecting to the app";
+
+        public static string ToastProtonLocationsUpdated(int count) => IsPersian
+            ? $"مکان های پروتون به روز شد — {count} مکان رایگان"
+            : $"Proton locations updated — {count} free locations";
+
+        public static string ToastProtonLocationsFailed(string reason) => IsPersian
+            ? $"دریافت مکان های پروتون ناموفق بود — {reason}. پس از اتصال به برنامه دوباره تلاش کنید."
+            : $"Proton locations could not be fetched — {reason}. Try again after connecting to the app.";
+
+        public static string ToastProtonVerificationAccepted => IsPersian
+            ? "تأیید انسانی پذیرفته شد."
+            : "Human verification accepted.";
+
+        public static string ToastProtonVerificationRejected => IsPersian
+            ? "تأیید انسانی هنوز پذیرفته نشد — بررسی را در مرورگر تمام کنید و دوباره VERIFY را بزنید."
+            : "Human verification was not accepted yet — finish the check in the browser, then press VERIFY again.";
+
+        public static string ToastProtonVerificationFailed => IsPersian
+            ? "تأیید انسانی کامل نشد."
+            : "Human verification could not be completed.";
+
+        public static string ProtonLocationsLoaded(int count) => IsPersian
+            ? $"نشست مهمان · WireGuard · {count} مکان رایگان"
+            : $"Guest session · WireGuard · {count} free locations";
+
+        public static string ProtonFetchRow => IsPersian ? "دریافت مکان های پروتون" : "FETCH PROTON LOCATIONS";
+
+        public static string TtProtonExit => IsPersian
+            ? "مکان های پروتون از سرورهای رایگان پروتون با یک نشست مهمان ناشناس استفاده می کنند؛ نیازی به حساب نیست."
+            : "Proton locations use Proton's free servers through an anonymous guest session - no account needed.";
+
+        public static string TtProtonExitSettings => IsPersian
+            ? "خروجی پروتون با یک پروفایل مهمان ناشناس کار می کند که خودکار ثبت می شود (هنگام اجرا و پس از اولین اتصال). با تازه سازی پروفایل مهمان، نشست مهمان از نو گرفته می شود و با دریافت مکان ها، فهرست کشورهای سرورهای رایگان به روز می شود. نیازی به حساب پروتون نیست."
+            : "The Proton exit runs on an anonymous guest profile that is registered automatically (at launch and after the first connection). REFRESH GUEST PROFILE renews it, and FETCH LOCATIONS updates the free-server country list. No Proton account is needed.";
+
+        public static string ProtonFetchRetryRow => IsPersian ? "تلاش دوباره برای مکان های پروتون" : "RETRY PROTON LOCATIONS";
+
+        public static string ProtonNoFreeServer(string country) => IsPersian
+            ? $"پروتون همین حالا سرور رایگانی در {country} ندارد."
+            : $"Proton has no free server in {country} right now.";
+
+        public static string ToastProtonExitNotPrepared(string reason) => IsPersian
+            ? "خروجی پروتون آماده نشد؛ بدون آن وصل می شوید. " + reason
+            : "The Proton exit was not prepared, so this connection runs without it. " + reason;
+
 
         public static string ExitNodeSubmit => Submit;
 
@@ -387,6 +527,12 @@ namespace CrimsonX.Localization
 
         public static string CustomProxyNone => IsPersian ? "بدون کانفیگ" : "NONE";
 
+        public static string CustomProxyAuto => IsPersian ? "خودکار" : "AUTO";
+
+        public static string CustomAutoNeedsConfig => IsPersian
+            ? "گزینه «خودکار» به یک کانفیگ از خودتان در کادر دیگر نیاز دارد — آن را اضافه کنید یا از اتصال معمولی استفاده کنید."
+            : "AUTO needs your own config in the other box - add one, or use the normal Connect button.";
+
         public static string CustomProxyEmpty => IsPersian ? "کانفیگ دلخواه خالی است!" : "Custom config is empty!";
 
         public static string CustomProxyRequired => IsPersian ? "برای حالت کانفیگ دلخواه باید کانفیگ وارد شود!" : "Custom routing needs a config!";
@@ -466,6 +612,10 @@ namespace CrimsonX.Localization
 
         public static string SectionConnection  => IsPersian ? "اتصال"             : "CONNECTION";
 
+        public static string SectionPersonalization => IsPersian ? "شخصی سازی" : "PERSONALIZATION";
+
+        public static string SectionAdvancedSettings => IsPersian ? "تنظیمات پیشرفته" : "ADVANCED SETTINGS";
+
         public static string SectionLegacyModes => IsPersian ? "حالت های اتصال قدیمی" : "LEGACY CONNECTION MODES";
         
         public static string CustomConfigsTitle => IsPersian ? "کانفیگ های دلخواه" : "CUSTOM CONFIGS";
@@ -490,8 +640,6 @@ namespace CrimsonX.Localization
         public static string SubscriptionRefreshAll => IsPersian ? "به روزرسانی" : "REFRESH";
 
         public static string SubscriptionFallbackName(int index) => IsPersian ? $"اشتراک {index:00}" : $"SUB {index:00}";
-
-        public static string SubscriptionCount(int used, int max) => $"{used}/{max}";
 
         public static string ToastSubscriptionUnchanged => IsPersian ? "این اشتراک از قبل به روز است" : "The subscription is already up to date";
 
@@ -687,10 +835,6 @@ namespace CrimsonX.Localization
             ? "موتور IKEv2 نصب نشده است (crimsonipsec.exe)."
             : "The IKEv2 engine is not installed (crimsonipsec.exe).";
 
-        public static string FetchConfigWhenOneProvided => IsPersian ? "دریافت کانفیگ در صورت وجود تنها یک کانفیگ" : "FETCH A CONFIG IF ONLY ONE IS PROVIDED";
-
-        public static string CustomConfigObfuscationTitle => IsPersian ? "مبهم سازی" : "OBFUSCATION";
-
         public static string PerConfigAdapterTitle => IsPersian ? "آداپتور برای هر کانفیگ" : "PER-CONFIG ADAPTER";
 
         public static string AdapterTag => AdapterLabel;
@@ -784,9 +928,13 @@ namespace CrimsonX.Localization
 
         public static string WarpProtocolLabel  => IsPersian ? "پروتکل" : "PROTOCOL";
 
+        public static string WarpEngineLabel    => IsPersian ? "موتور" : "ENGINE";
+
         public static string WarpSettings       => IsPersian ? "تنظیمات WARP" : "WARP SETTINGS";
 
         public static string WarpSniLabel       => IsPersian ? "SNI سفارشی" : "CUSTOM SNI";
+
+        public static string WarpConnectionsLabel => IsPersian ? "اتصال ها" : "CONNECTIONS";
 
         public static string WarpFamilyLabel    => IsPersian ? "نسخه IP" : "IP VERSION";
 
@@ -973,7 +1121,7 @@ namespace CrimsonX.Localization
 
         // ── System Tray ──
 
-        public static string TrayClose          => IsPersian ? "بستن برنامه"       : "CLOSE THE APP";
+        public static string TrayClose          => IsPersian ? "خروج"       : "EXIT";
 
         public static string TrayShowWindow     => IsPersian ? "نمایش پنجره"       : "SHOW WINDOW";
 
@@ -1000,6 +1148,12 @@ namespace CrimsonX.Localization
         public static string ThemeManageGlow => IsPersian ? "مدیریت پس زمینه" : "MANAGE GLOW";
 
         public static string ThemePauseAllAnimations => IsPersian ? "توقف همه انیمیشن ها" : "PAUSE ALL ANIMATIONS";
+
+        public static string AccentColor => IsPersian ? "رنگ اصلی" : "ACCENT COLOR";
+
+        public static string BackgroundGlowSetting => IsPersian ? "تنظیمات درخشش پس زمینه" : "BACKGROUND GLOW SETTING";
+
+        public static string DisableAllAnimations => IsPersian ? "غیرفعال کردن همه انیمیشن ها" : "DISABLE ALL ANIMATIONS";
 
         // ── About ──
 
@@ -1110,6 +1264,18 @@ namespace CrimsonX.Localization
 
         public static string OtherApps          => IsPersian ? "سایر برنامه ها" : "OTHER APPS";
 
+        public static string ChangeLogsTitle    => IsPersian ? "تغییرات نسخه ها" : "CHANGE LOGS";
+
+        public static string ChangeLogsOpen     => IsPersian ? "مشاهده در گیت هاب" : "OPEN ON GITHUB";
+
+        public static string ChangeLogsLoading  => IsPersian ? "در حال دریافت تغییرات..." : "LOADING CHANGE LOGS...";
+
+        public static string ChangeLogsEmpty    => IsPersian ? "تغییراتی ثبت نشده است." : "NO RELEASES FOUND.";
+
+        public static string ChangeLogsFailed   => IsPersian ? "دریافت تغییرات ناموفق بود." : "COULD NOT LOAD CHANGE LOGS.";
+
+        public static string ChangeLogsRetry    => IsPersian ? "تلاش دوباره" : "RETRY";
+
         // ── Common UI Buttons & Actions ──
 
         public static string Save               => IsPersian ? "ذخیره"             : "SAVE";
@@ -1217,16 +1383,24 @@ namespace CrimsonX.Localization
             : "Route all config and tunnel traffic through Cloudflare WARP.";
 
         public static string TtWarpProtocol => IsPersian
-            ? "پروتکل اتصال Aether به Cloudflare WARP را انتخاب می کند. MASQUE HTTP/2 پیش فرض است."
-            : "Chooses the protocol Aether uses to reach Cloudflare WARP. MASQUE HTTP/2 is the default.";
+            ? "پروتکل اتصال موتور WARP به Cloudflare WARP را انتخاب می کند. MASQUE HTTP/2 پیش فرض است."
+            : "Chooses the protocol the WARP engine uses to reach Cloudflare WARP. MASQUE HTTP/2 is the default.";
+
+        public static string TtWarpEngine => IsPersian
+            ? "موتور تونل Cloudflare WARP را انتخاب می کند: Aether یا usque. usque فقط MASQUE HTTP/2 و HTTP/3 را پشتیبانی می کند."
+            : "Chooses the WARP tunnel engine: Aether or usque. usque supports only MASQUE HTTP/2 and HTTP/3.";
 
         public static string TtWarpSettings => IsPersian
-            ? "پروتکل، SNI و نسخه IP که Aether برای رسیدن به Cloudflare WARP استفاده می کند."
-            : "The protocol, SNI and IP version Aether uses to reach Cloudflare WARP.";
+            ? "پروتکل، SNI و نسخه IP که موتور WARP برای رسیدن به Cloudflare WARP استفاده می کند."
+            : "The protocol, SNI and IP version the WARP engine uses to reach Cloudflare WARP.";
 
         public static string TtWarpSni => IsPersian
-            ? "نامی که دست دادن MASQUE در ClientHello می فرستد. پیش فرض خود Aether یعنی www.cloudflare.com روی برخی شبکه ها مسدود است؛ این برنامه chatgpt.com می فرستد. روشن کنید تا نام دیگری بدهید."
-            : "The name the MASQUE handshakes put in their ClientHello. Aether's own default, www.cloudflare.com, is blocked on some networks; CrimsonX sends chatgpt.com instead. Turn this on to send a name of your own.";
+            ? "نامی که دست دادن MASQUE در ClientHello می فرستد. پیش فرض Aether یعنی www.cloudflare.com روی برخی شبکه ها مسدود است؛ CrimsonX برای هر دو موتور Aether و usque مقدار chatgpt.com را می فرستد؛ نام speed.cloudflare.com روی برخی شبکه ها رد می شود. روشن کنید تا نام دیگری بدهید."
+            : "The name the MASQUE handshakes put in their ClientHello. Aether's own default, www.cloudflare.com, is blocked on some networks; CrimsonX sends chatgpt.com for both Aether and usque, while speed.cloudflare.com is rejected on some networks. Turn this on to send a name of your own.";
+
+        public static string TtWarpConnections => IsPersian
+            ? "تعداد اتصال های MASQUE موازی برای موتور usque را انتخاب می کند (۱ تا ۸). Aether این گزینه را نادیده می گیرد."
+            : "Chooses how many parallel MASQUE connections the usque engine multiplexes (1 to 8). Aether ignores this setting.";
 
         public static string TtWarpFamily => IsPersian
             ? "IPv4، IPv6 یا هر دو. با آداپتور مقید، IPv6 نشانی IPv6 همان آداپتور را مقید می کند و آداپتوری که IPv6 ندارد هر دو نسخه را روی IPv4 اسکن می کند."
@@ -1329,8 +1503,8 @@ namespace CrimsonX.Localization
             : "On every connect, refresh this subscription first, test its configs, then move on to the local cache and the normal sources. If the link cannot be refreshed, its stored configs are used.";
 
         public static string TtCustomConfigs => IsPersian
-            ? "کانفیگ های شخصی خود را برای اتصال مستقیم وارد کنید. اگر دو کانفیگ معتبر باشند، برنامه مستقیم با هر دو وصل می شود. اگر یک کانفیگ معتبر باشد و «اجازه اتصال با یک کانفیگ» فعال باشد، فقط با همان یکی وصل می شود. در غیر این صورت، برنامه بهترین کانفیگ سرور را پیدا کرده و کنار کانفیگ شما از آن استفاده می کند. کانفیگ های شخصی در صورت خرابی به صورت خودکار جایگزین نمی شوند."
-            : "Enter your own proxy configs for direct connection. If both configs are valid, the app connects with them immediately. If one is valid and 'Allow connecting with one config' is on, it connects with just that one. Otherwise the app finds the fastest server config and pairs it with yours. Custom configs will not be replaced automatically if they fail a connection health check.";
+            ? "کانفیگ های شخصی خود را برای اتصال مستقیم وارد کنید. اگر دو کانفیگ معتبر باشند، برنامه مستقیم با هر دو وصل می شود. اگر یک کانفیگ معتبر باشد، با همان یکی وصل می شود؛ برای این که برنامه یک کانفیگ تازه هم کنار آن بگیرد، در کادر دیگر گزینه «خودکار» را انتخاب کنید. کانفیگ های شخصی در صورت خرابی به صورت خودکار جایگزین نمی شوند."
+            : "Enter your own proxy configs for direct connection. If both configs are valid, the app connects with them immediately. If one is valid, it connects with that one; pick AUTO in the other box to pair it with a freshly fetched config instead. Custom configs will not be replaced automatically if they fail a connection health check.";
 
         public static string TtCustomConfigsMore => IsPersian
             ? "گزینه های بیشتری برای کانفیگ های دلخواه در تب تنظیمات موجود است: مبهم سازی، آداپتور برای هر کانفیگ و موارد دیگر."
@@ -1346,27 +1520,27 @@ namespace CrimsonX.Localization
             ? "هر ۱ ساعت یک بار، برنامه کانفیگ های جدید را دانلود کرده و در صورت نیاز آن ها را بدون قطع شدن اتصال شما به صورت یکپارچه جایگزین می کند. با فعال کردن این گزینه، این تعویض هوشمند بین جلسه ای غیرفعال می شود."
             : "Every 1 hour the app fetches updated configs and seamlessly swaps them in the background without dropping your connection. Enabling this stops the mid-session seamless swap.";
 
-        public static string FetchConfigWhenOneProvidedTooltip => IsPersian ? "اگر این گزینه فعال باشد و فقط یکی از دو کانفیگ سفارشی را وارد کرده باشید، برنامه یک کانفیگ تازه هم دریافت می کند تا بتواند با دو کانفیگ متصل شود. اگر غیرفعال باشد، برنامه فقط با کانفیگ های واردشده متصل می شود." : "If this is on and only one custom config is provided, the app also fetches a fresh config so it can connect with two. If it is off, the app connects using only the config(s) you provided.";
-
-        public static string CustomConfigObfuscationTooltip => IsPersian
-            ? "پیش از هر دست دادن اپن وی پی ان یا وایرگارد چند بسته پوشاننده ارسال می شود تا تونل با یک بسته قابل شناسایی آغاز نشود. فقط برای UDP است و کانفیگ های TCP دست نخورده می مانند. سرور این بسته ها را نادیده می گیرد و خود دست دادن تغییری نمی کند."
-            : "Decoy datagrams are sent before every OpenVPN / WireGuard handshake, so the tunnel never opens with a recognisable first packet. UDP only - TCP configs are left untouched. The server ignores the decoys and the handshake itself is unchanged.";
+        public static string TtDisableAllAnimations => IsPersian
+            ? "همه انیمیشن های برنامه را متوقف می کند، درخشش پس زمینه هم شامل آن می شود. با تغییر سوییچ ذخیره می شود."
+            : "Stops the app's animations, the background glow included. The switch saves as soon as you flip it.";
 
         public static string DpiBypassTitle => IsPersian ? "دور زدن DPI" : "DPI BYPASS";
 
+        public static string DpiBypassPresetLabel => IsPersian ? "پریست" : "PRESET";
+
         public static string TtDpiBypass => IsPersian
-            ? "دست دادن TLS در همهٔ کانفیگ های TLS و REALITY و تونل های OpenVPN روی TCP تکه تکه می شود تا سامانهٔ DPI که امضای ClientHello را در متن ساده می بیند آن را چند تکه ببیند. این کار داخل خود موتورها انجام می شود و درایور لازم ندارد؛ تونل های UDP و ترافیکی که از برنامه بیرون می ماند دست نخورده می مانند. بعد از تغییر، اتصال را دوباره برقرار کنید."
-            : "Fragments the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel, so a DPI box that matches the plaintext ClientHello sees it in pieces. It runs inside the bundled engines, needs no driver, and leaves UDP tunnels and traffic that stays outside the app untouched. Reconnect after changing it.";
+            ? "دست دادن TLS در همهٔ کانفیگ های TLS و REALITY، تونل های OpenVPN روی TCP و WARP روی MASQUE HTTP/2 در Aether تکه تکه می شود و پیش از هر دست دادن OpenVPN UDP، WireGuard و WARP روی MASQUE HTTP/3 یا WireGuard چند بسته پوشاننده ارسال می شود تا سامانهٔ DPI تونل را از بستهٔ اول نشناسد. این کار در کانفیگ های سفارشی اصلی، ذخیره شده، نود خروجی، برنامه ها و بازی ها و موتورهای WARP اعمال می شود و درایور لازم ندارد. ترفندهای مسیر TCP از پریست پیروی می کنند و بسته های پوشانندهٔ UDP همیشه یکسان هستند. بعد از تغییر، اتصال را دوباره برقرار کنید."
+            : "Fragments the TLS handshake of every TLS / REALITY config, every OpenVPN-over-TCP tunnel and WARP over MASQUE HTTP/2 on Aether, and sends decoy datagrams before every OpenVPN UDP, WireGuard and WARP MASQUE HTTP/3 or WireGuard handshake so a DPI box never sees a recognisable first packet. It covers main, saved, exit-node and Apps & Games custom configs plus the WARP engines, needs no driver, and leaves traffic outside the app untouched. TCP splitting follows the preset while the UDP decoys stay the same. Reconnect after changing it.";
 
         public static string TtDpiBypassPreset => IsPersian
-            ? "LIGHT یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ BALANCED علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ STRONG تکه های بیشتر و تاخیر طولانی تری دارد، برای فیلترهای سخت گیرتر."
-            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments and a longer wait, for stricter filters.";
+            ? "پریست سبک یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ پریست متعادل علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ پریست قوی تکه های بیشتر و تاخیر طولانی تری دارد و به بسته های پوشانندهٔ UDP یک درخواست STUN و یک بررسی WebRTC ICE هم اضافه می کند، برای فیلترهای سخت گیرتر."
+            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments, a longer wait and a STUN request plus a WebRTC ICE check in the UDP decoy burst, for stricter filters.";
 
         public static string DpiBypassPresetName(string preset) => (preset ?? "").Trim().ToLowerInvariant() switch
         {
-            "light"  => "Light",
-            "strong" => "Strong",
-            _        => "Balanced"
+            "light"  => IsPersian ? "سبک"    : "Light",
+            "strong" => IsPersian ? "قوی"    : "Strong",
+            _        => IsPersian ? "متعادل" : "Balanced"
         };
 
 
@@ -1387,5 +1561,89 @@ namespace CrimsonX.Localization
         public static string TtOverlayStatsProxy   => IsPersian ? "آمار زنده قوانین فقط در حالت VPN در دسترس است." : "Live rule stats are only available in VPN Mode.";
 
         public static string TtOverlayStatsNoRules => IsPersian ? "در حال حاضر هیچ قانون فعالی برای اندازه گیری وجود ندارد." : "There is no enabled rule to measure right now.";
+
+        // ── Profiles ──
+
+        public static string ProfilesWarpOnly => "WARP";
+
+        public static string ProfilesWarpToProton => "WARP → PROTON";
+
+        public static string ProfilesWarpToDefault => "WARP → DEFAULT";
+
+        public static string ProfilesDefaultToProton => "DEFAULT → PROTON";
+
+        public static string ProfilesEntryNode => IsPersian ? "نود ورودی" : "ENTRY NODE";
+
+        public static string ProfilesMiddleNode => IsPersian ? "نود میانی" : "MIDDLE NODE";
+
+        public static string ProfilesExitNode => IsPersian ? "نود خروجی" : "EXIT NODE";
+
+        public static string ProfilesPath => IsPersian ? "مسیر" : "PATH";
+
+        public static string ProfilesLocation => IsPersian ? "مکان" : "LOC";
+
+        public static string ProfilesEngine => IsPersian ? "موتور" : "ENGINE";
+
+        public static string ProfilesConfig => IsPersian ? "کانفیگ" : "CONFIG";
+
+        public static string ProfilesNone => IsPersian ? "هیچ کدام" : "NONE";
+
+        public static string ProfilesPathDefault => IsPersian ? "پیش فرض" : "DEFAULT";
+
+        public static string ProfilesPathWarp => "WARP";
+
+        public static string ProfilesPathCustom => IsPersian ? "سفارشی" : "CUSTOM";
+
+        public static string ProfilesPathProton => IsPersian ? "پروتون" : "PROTON";
+
+        public static string ProfilesEngineUsque => "USQUE";
+
+        public static string ProfilesEngineAether => "AETHER";
+
+        public static string ProfilesLocationAll => IsPersian ? "همه" : "ALL";
+
+        public static string ProfilesLocationRandom => IsPersian ? "تصادفی" : "RANDOM";
+
+        public static string ProfilesDefaultName => IsPersian ? "پروفایل" : "Profile";
+
+        public static string ProfilesColorTooltip => IsPersian ? "تغییر رنگ پروفایل" : "Change the profile color";
+
+        public static string ProfilesEnableTip => IsPersian ? "فعال کردن پروفایل" : "Enable this profile";
+
+        public static string ProfilesDisableTip => IsPersian ? "غیرفعال کردن پروفایل" : "Disable this profile";
+
+        public static string ProfilesConfigPlaceholder => "vless:// / wireguard:// / .ovpn / sing-box JSON";
+
+        public static string ToastProfileApplied(string name, bool reconnect)
+            => (IsPersian ? $"پروفایل «{name}» فعال شد." : $"Profile '{name}' is on.")
+             + (reconnect ? " " + ToastReconnectChanges : "");
+
+        public static string ToastProfileDisabled(bool reconnect)
+            => (IsPersian ? "پروفایل غیرفعال شد." : "The profile is off.")
+             + (reconnect ? " " + ToastReconnectChanges : "");
+
+        public static string ToastProfileDropped => IsPersian
+            ? "یکی از تنظیماتی که پروفایل تغییر داده بود دستی عوض شد و پروفایل غیرفعال شد."
+            : "A setting the profile changed was edited, so the profile was turned off.";
+
+        public static string ToastProfileApplyFailed => IsPersian ? "اعمال پروفایل ممکن نشد." : "The profile could not be applied.";
+
+        public static string ToastProfileProtonSetupRequired => IsPersian
+            ? "ابتدا پروفایل مهمان پروتون را در تنظیمات > تنظیمات پیشرفته > PROTON EXIT راه اندازی کنید و مکان ها را دریافت کنید."
+            : "Set up the Proton guest profile and fetch its locations in Settings > Advanced Settings > PROTON EXIT first.";
+
+        public static string ToastProfileProtonLocationMissing(string name) => IsPersian
+            ? $"پروتون در حال حاضر مکانی به نام {name} ندارد."
+            : $"Proton has no location named {name} right now.";
+
+        public static string ToastProfileProtonEntryFailed(string reason) => IsPersian
+            ? $"نود ورودی پروتون آماده نشد: {reason}"
+            : $"The Proton entry could not be prepared: {reason}";
+
+        public static string ToastProfileExitLocationMissing(string name) => IsPersian
+            ? $"مکان خروجی {name} در حال حاضر در دسترس نیست."
+            : $"The exit location {name} is not available right now.";
+
+        public static string ToastProfileNameRequired => IsPersian ? "یک نام برای پروفایل وارد کنید." : "Enter a profile name.";
 }
 }

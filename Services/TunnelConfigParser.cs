@@ -26,7 +26,9 @@ namespace CrimsonX.Services
 
         WireGuard,
 
-        Ipsec
+        Ipsec,
+
+        Masque
     }
 
     public sealed class TunnelParseResult
@@ -60,6 +62,7 @@ namespace CrimsonX.Services
             TunnelKind.OpenVpn => "openvpn",
             TunnelKind.WireGuard => "wireguard",
             TunnelKind.Ipsec => "ikev2",
+            TunnelKind.Masque => "masque",
             _ => ""
         };
 

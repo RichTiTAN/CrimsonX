@@ -42,6 +42,10 @@ namespace CrimsonX.Services
 
         private const int ProbeAttempts = 3;
 
+        internal const int ProbePasses = 2;
+
+        internal const int ProbeGapMs = 1000;
+
         private const int StartRetries = 3;
 
         private const int RestartAttempts = 3;
@@ -76,6 +80,14 @@ namespace CrimsonX.Services
 
         private static int _generation;
 
+        private static string _engine = WarpEngines.Usque;
+
+        private static readonly Dictionary<WarpEndpoint, EndpointPorts> EndpointRelays = new();
+
+        private static volatile bool _dpiBypass;
+
+        private static string _dpiPreset = DpiBypass.Balanced;
+
         private static void WarpDetail(string message)
         {
             if (_verbose) SimpleLogger.Log(message);
@@ -98,6 +110,23 @@ namespace CrimsonX.Services
             public StreamWriter? Log;
         }
 
+        private sealed class EndpointPorts
+        {
+            public WarpEndpoint Endpoint = null!;
+
+            public TunnelObfuscator? Udp;
+
+            public void Dispose()
+            {
+                if (Endpoint != null) Endpoint.ObfuscationPort = 0;
+                if (Udp != null)
+                {
+                    try { Udp.Dispose(); } catch { }
+                    Udp = null;
+                }
+            }
+        }
+
         public static WarpPlan? CurrentPlan
         {
             get { lock (Sync) return _currentPlan; }
@@ -118,8 +147,13 @@ namespace CrimsonX.Services
         public static async Task<WarpPlan> StartAsync(AppConfig? config, CancellationToken ct = default)
         {
             _verbose = config?.DebugMode == true;
+            _dpiBypass = config?.EnableDpiBypass == true;
+            _dpiPreset = DpiBypass.Preset(config);
             config = await ApplyIpv6PreflightAsync(config, ct).ConfigureAwait(false);
             var plan = WarpPlanBuilder.Build(config);
+            _engine = plan.Engine;
+            foreach (var endpoint in plan.Endpoints)
+                endpoint.AetherOpener = WarpObfuscation.OpenerFor(plan.Protocol, plan.Engine, _dpiBypass, _dpiPreset);
             if (!plan.Active)
             {
                 StopAll();
@@ -130,15 +164,15 @@ namespace CrimsonX.Services
                 SimpleLogger.Log("[WARP] IPv6 was asked for, but the picked adapter has no IPv6 address; both stacks are scanned over its IPv4 address instead.");
 
             StopAll();
-            string aether = AppPath(@"Data\aether\aether.exe");
+            string aether = EngineBinary();
             if (!File.Exists(aether))
-                throw new WarpStartException("Cloudflare WARP is not installed correctly.") { Retryable = false };
+                throw new WarpStartException(EngineMissingMessage()) { Retryable = false };
 
             string xray = AppPath(@"Data\Xray\xray.exe");
             WarpPorts.Assign(plan);
             foreach (var endpoint in plan.Endpoints)
             {
-                endpoint.InstanceDir = AppPath(Path.Combine("Data", "aether", "instances", endpoint.InstanceKey));
+                endpoint.InstanceDir = AppPath(Path.Combine(InstanceRoot(), endpoint.InstanceKey));
             }
 
             DescribePlan(plan);
@@ -159,7 +193,9 @@ namespace CrimsonX.Services
                         generation = ++_generation;
                     }
 
-                    if (plan.Endpoints.Any(endpoint => !endpoint.IsDefault))
+                    if (_dpiBypass) AttachRelays(plan, attempt);
+
+                    if (!WarpEngines.UsesUsque(_engine) && plan.Endpoints.Any(endpoint => !endpoint.IsDefault))
                         StartShim(plan, xray);
 
                     var endpoints = plan.StartNow.Count > 0 ? plan.StartNow : plan.Endpoints;
@@ -190,7 +226,7 @@ namespace CrimsonX.Services
                     last = ex;
                     StopAll();
                     if (!ex.Retryable || attempt >= StartRetries) break;
-                    SimpleLogger.Log($"[WARP] attempt {attempt + 1}/{StartRetries + 1} failed; restarting Aether (retry {attempt + 1}/{StartRetries})...");
+                    SimpleLogger.Log($"[WARP] attempt {attempt + 1}/{StartRetries + 1} failed; restarting {WarpEngines.Label(_engine)} (retry {attempt + 1}/{StartRetries})...");
                     try { await Task.Delay(TimeSpan.FromSeconds(attempt + 1), ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { throw; }
                 }
@@ -200,7 +236,7 @@ namespace CrimsonX.Services
                         "Cloudflare WARP could not start. Check your connection or turn WARP off and try again.", ex);
                     StopAll();
                     if (attempt >= StartRetries) break;
-                    SimpleLogger.Log($"[WARP] attempt {attempt + 1}/{StartRetries + 1} failed; restarting Aether (retry {attempt + 1}/{StartRetries})...");
+                    SimpleLogger.Log($"[WARP] attempt {attempt + 1}/{StartRetries + 1} failed; restarting {WarpEngines.Label(_engine)} (retry {attempt + 1}/{StartRetries})...");
                     try { await Task.Delay(TimeSpan.FromSeconds(attempt + 1), ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { throw; }
                 }
@@ -222,7 +258,8 @@ namespace CrimsonX.Services
                 if (plan == null || !plan.Active)
                     throw new WarpStartException("Cloudflare WARP is not running.");
                 if (endpoint.Started) return;
-                aether = AppPath(@"Data\aether\aether.exe");
+                _engine = plan.Engine;
+                aether = EngineBinary();
                 generation = _generation;
             }
             var pending = PendingVerification(endpoint.Tag);
@@ -232,11 +269,13 @@ namespace CrimsonX.Services
                 if (endpoint.Started) return;
             }
             if (!File.Exists(aether))
-                throw new WarpStartException("Cloudflare WARP is not installed correctly.") { Retryable = false };
+                throw new WarpStartException(EngineMissingMessage()) { Retryable = false };
             if (string.IsNullOrWhiteSpace(endpoint.InstanceDir))
-                endpoint.InstanceDir = AppPath(Path.Combine("Data", "aether", "instances", endpoint.InstanceKey));
+                endpoint.InstanceDir = AppPath(Path.Combine(InstanceRoot(), endpoint.InstanceKey));
             try
             {
+                if (_dpiBypass)
+                    EnsureRelays(endpoint, plan.Protocol, plan.Engine, endpoint.Family, 0);
                 await StartEndpointAsync(endpoint, plan.Protocol, aether, generation, ct).ConfigureAwait(false);
             }
             catch
@@ -262,11 +301,13 @@ namespace CrimsonX.Services
                 foreach (var runtime in doomed) Stopped.Add(runtime);
             }
             foreach (var runtime in doomed) Kill(runtime.Process, runtime.Tail);
+            DetachRelays(endpoint);
         }
 
         public static void StopAll()
         {
             List<AetherRuntime> runtimes;
+            List<EndpointPorts> relays;
             Process? shim;
             lock (Sync)
             {
@@ -280,17 +321,96 @@ namespace CrimsonX.Services
                 WarpLogCounters.Clear();
                 runtimes = Runtimes.ToList();
                 Runtimes.Clear();
+                relays = EndpointRelays.Values.ToList();
+                EndpointRelays.Clear();
                 shim = _shimProcess;
                 _shimProcess = null;
             }
 
             foreach (var runtime in runtimes)
                 Kill(runtime.Process, runtime.Tail);
+            foreach (var ports in relays)
+                ports.Dispose();
 
             Kill(shim, null);
             TunnelResolver.WarpDoh = null;
             TunnelResolver.Clear();
             lock (Sync) _stopping = false;
+        }
+
+        private static void AttachRelays(WarpPlan plan, int attempt)
+        {
+            foreach (var endpoint in plan.Endpoints)
+            {
+                endpoint.DpiPreset = _dpiPreset;
+                endpoint.AetherOpener = WarpObfuscation.OpenerFor(plan.Protocol, plan.Engine, true, _dpiPreset);
+                endpoint.FragmentTls = WarpObfuscation.UsesFragment(plan.Protocol, plan.Engine);
+                EnsureRelays(endpoint, plan.Protocol, plan.Engine, endpoint.Family, attempt);
+            }
+        }
+
+        private static AdapterBinding BindingOf(WarpEndpoint endpoint)
+        {
+            if (endpoint.AdapterIp.Length == 0) return AdapterBinding.Empty;
+            return new AdapterBinding
+            {
+                Name = endpoint.AdapterName,
+                Ipv4 = endpoint.AdapterIp4,
+                Ipv6 = endpoint.AdapterIp6
+            };
+        }
+
+        private static void EnsureRelays(WarpEndpoint endpoint, string protocol, string engine, string family, int attempt)
+        {
+            TunnelKind? udpKind = WarpObfuscation.UdpKind(protocol, engine);
+            if (udpKind == null) return;
+            var target = WarpObfuscation.Target(protocol, engine, family, attempt);
+            if (target == null) return;
+            lock (Sync)
+            {
+                if (EndpointRelays.ContainsKey(endpoint)) return;
+            }
+            AdapterBinding binding = BindingOf(endpoint);
+            TunnelObfuscator? udpRelay = null;
+            string error = "";
+            try
+            {
+                udpRelay = TunnelObfuscator.TryStart(udpKind.Value, target.Value.Host, target.Value.Port, binding,
+                    DpiBypass.IsStrongPreset(_dpiPreset), out error);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+            if (udpRelay == null)
+            {
+                SimpleLogger.Log($"[Obfuscation] WARP {endpoint.Tag} keeps a direct dial: {error}");
+                return;
+            }
+            var ports = new EndpointPorts { Endpoint = endpoint, Udp = udpRelay };
+            bool added = false;
+            lock (Sync)
+            {
+                if (!_stopping && !EndpointRelays.ContainsKey(endpoint))
+                {
+                    EndpointRelays[endpoint] = ports;
+                    endpoint.ObfuscationPort = udpRelay.Port;
+                    added = true;
+                }
+            }
+            if (!added)
+            {
+                ports.Dispose();
+                return;
+            }
+            SimpleLogger.Log($"[Obfuscation] WARP {endpoint.Tag} {target.Value.Host}:{target.Value.Port} → relay 127.0.0.1:{udpRelay.Port} via {udpRelay.Bound}");
+        }
+
+        private static void DetachRelays(WarpEndpoint endpoint)
+        {
+            EndpointPorts? ports;
+            lock (Sync) EndpointRelays.Remove(endpoint, out ports);
+            ports?.Dispose();
         }
 
         private static IReadOnlyList<string> ResolveThroughWarp(string host, string source)
@@ -457,10 +577,10 @@ namespace CrimsonX.Services
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
-            foreach (string arg in WarpCommand.Build(endpoint, protocol))
+            foreach (string arg in WarpCommand.Build(endpoint, protocol, _engine))
                 psi.ArgumentList.Add(arg);
-            psi.Environment["AETHER_MASQUE_MTU"] = MasqueMtu.ToString();
-            WarpDetail($"[WARP] {endpoint.Tag} aether argv: {string.Join(' ', psi.ArgumentList)} (run in {endpoint.InstanceDir})");
+            if (!WarpEngines.UsesUsque(_engine)) psi.Environment["AETHER_MASQUE_MTU"] = MasqueMtu.ToString();
+            WarpDetail($"[WARP] {endpoint.Tag} {WarpEngines.Label(_engine)} argv: {string.Join(' ', psi.ArgumentList)} (run in {endpoint.InstanceDir})");
 
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
             var runtime = new AetherRuntime
@@ -482,7 +602,26 @@ namespace CrimsonX.Services
             return runtime;
         }
 
-        private static async Task ProbeAsync(WarpEndpoint endpoint, CancellationToken ct)
+        internal static async Task RunConfirmedProbesAsync(
+            Func<int, CancellationToken, Task> probePass,
+            Func<CancellationToken, Task> waitBetween,
+            CancellationToken ct)
+        {
+            for (int pass = 1; pass <= ProbePasses; pass++)
+            {
+                ct.ThrowIfCancellationRequested();
+                await probePass(pass, ct).ConfigureAwait(false);
+                if (pass < ProbePasses) await waitBetween(ct).ConfigureAwait(false);
+            }
+        }
+
+        private static Task ProbeAsync(WarpEndpoint endpoint, CancellationToken ct)
+            => RunConfirmedProbesAsync(
+                (pass, token) => ProbeOnceAsync(endpoint, pass, token),
+                token => Task.Delay(ProbeGapMs, token),
+                ct);
+
+        private static async Task ProbeOnceAsync(WarpEndpoint endpoint, int pass, CancellationToken ct)
         {
             Exception? last = null;
             for (int attempt = 1; attempt <= ProbeAttempts; attempt++)
@@ -500,16 +639,16 @@ namespace CrimsonX.Services
                     string trace = await client.GetStringAsync(TraceUrl, ct).ConfigureAwait(false);
                     if (trace.IndexOf("warp=on", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        SimpleLogger.Log($"[WARP] {endpoint.Tag}: probe {attempt}/{ProbeAttempts} warp=on{TraceField(trace, "ip=")}{TraceField(trace, "colo=")}");
+                        SimpleLogger.Log($"[WARP] {endpoint.Tag}: probe {pass}/{ProbePasses} warp=on{TraceField(trace, "ip=")}{TraceField(trace, "colo=")}");
                         return;
                     }
                     last = new Exception("the trace did not report warp=on");
-                    WarpDetail($"[WARP] {endpoint.Tag}: probe {attempt}/{ProbeAttempts} answered without warp=on{TraceField(trace, "ip=")}");
+                    WarpDetail($"[WARP] {endpoint.Tag}: probe {pass}/{ProbePasses} attempt {attempt}/{ProbeAttempts} answered without warp=on{TraceField(trace, "ip=")}");
                 }
                 catch (Exception ex)
                 {
                     if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
-                    WarpDetail($"[WARP] {endpoint.Tag}: probe {attempt}/{ProbeAttempts} failed: {ex.Message}");
+                    WarpDetail($"[WARP] {endpoint.Tag}: probe {pass}/{ProbePasses} attempt {attempt}/{ProbeAttempts} failed: {ex.Message}");
                     last = ex;
                 }
                 if (attempt < ProbeAttempts)
@@ -518,7 +657,7 @@ namespace CrimsonX.Services
                     catch (OperationCanceledException) { throw; }
                 }
             }
-            SimpleLogger.Log($"[WARP] {endpoint.Tag}: probe failed after {ProbeAttempts} attempts: {last?.Message}");
+            SimpleLogger.Log($"[WARP] {endpoint.Tag}: probe {pass}/{ProbePasses} failed after {ProbeAttempts} attempts: {last?.Message}");
             throw new WarpStartException(
                 "Cloudflare WARP could not connect. Check your connection or turn WARP off and try again.",
                 last ?? new Exception("warp probe failed"))
@@ -620,7 +759,7 @@ namespace CrimsonX.Services
                 ct.ThrowIfCancellationRequested();
                 if (!HasLiveRuntime(endpoint))
                 {
-                    SimpleLogger.Log($"[WARP] {endpoint.Tag}: aether exited before the tunnel came up{TailText(endpoint.Tag)}");
+                    SimpleLogger.Log($"[WARP] {endpoint.Tag}: {WarpEngines.Label(_engine)} exited before the tunnel came up{TailText(endpoint.Tag)}");
                     throw new WarpStartException("Cloudflare WARP could not start. Check your connection or turn WARP off and try again.")
                     {
                         Detail = TailText(endpoint.Tag)
@@ -629,7 +768,7 @@ namespace CrimsonX.Services
                 var runtime = RuntimeFor(endpoint);
                 if (runtime != null && runtime.Ready && WaitPort(endpoint.SocksPort, 300))
                 {
-                    SimpleLogger.Log($"[WARP] {endpoint.Tag}: tunnel validated after {watch.Elapsed.TotalSeconds:0.0}s (aether log)");
+                    SimpleLogger.Log($"[WARP] {endpoint.Tag}: tunnel validated after {watch.Elapsed.TotalSeconds:0.0}s ({WarpEngines.Label(_engine)} log)");
                     return;
                 }
                 await Task.Delay(150, ct).ConfigureAwait(false);
@@ -811,7 +950,7 @@ namespace CrimsonX.Services
 
         private static void DescribePlan(WarpPlan plan)
         {
-            SimpleLogger.Log($"[WARP] plan protocol={plan.Protocol} family={plan.Family} sni={plan.Sni} fallback={(plan.FallbackReason.Length == 0 ? "none" : plan.FallbackReason)} endpoints={plan.Endpoints.Count}");
+            SimpleLogger.Log($"[WARP] plan engine={WarpEngines.Label(_engine)} protocol={plan.Protocol} family={plan.Family} sni={plan.Sni} fallback={(plan.FallbackReason.Length == 0 ? "none" : plan.FallbackReason)} endpoints={plan.Endpoints.Count}");
             foreach (var endpoint in plan.Endpoints)
             {
                 string source = endpoint.AdapterIp.Length == 0
@@ -917,6 +1056,17 @@ namespace CrimsonX.Services
                 ? route
                 : route + " over " + (plan.Family == "v6" ? "IPv6" : "IPv4+IPv6");
         }
+        private static string EngineBinary()
+            => AppPath(WarpEngines.UsesUsque(_engine) ? @"Data\usque\usque-headless.exe" : @"Data\aether\aether.exe");
+
+        private static string InstanceRoot()
+            => Path.Combine("Data", WarpEngines.UsesUsque(_engine) ? "usque" : "aether", "instances");
+
+        private static string EngineMissingMessage()
+            => WarpEngines.UsesUsque(_engine)
+                ? "The usque WARP engine is not installed correctly."
+                : "Cloudflare WARP is not installed correctly.";
+
         private static string AppPath(string relPath)
         {
             var window = MainWindow.Instance;

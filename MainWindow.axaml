@@ -71,6 +71,12 @@
             <GradientStop Color="#E53E3E" Offset="0.5"/>
             <GradientStop Color="#FEB2B2" Offset="1"/>
         </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ThemeCurrentHighlightBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#CC4A0811" Offset="0"/>
+            <GradientStop Color="#CCB82E42" Offset="0.5"/>
+            <GradientStop Color="#CCFF6B83" Offset="1"/>
+        </LinearGradientBrush>
     </Window.Resources>
 
     <Window.Styles>
@@ -158,6 +164,14 @@
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="Button.sparkCell">
+            <Setter Property="ClipToBounds" Value="True"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Width" Duration="0:0:0.25" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.readoutFold">
             <Setter Property="ClipToBounds" Value="True"/>
             <Setter Property="Transitions">
                 <Transitions>
@@ -386,16 +400,13 @@
                                   <StackPanel x:Name="panReadouts" Grid.Row="0" Orientation="Horizontal" Spacing="0" HorizontalAlignment="Center" Margin="0,10,0,0">
                                       <Border Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="5" HorizontalAlignment="Left">
                                           <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                                              <Button Classes="graphHover" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
-                                                  <StackPanel>
-                                                      <TextBlock x:Name="lblStatusLabel" Text="STATUS" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Margin="0,0,0,3"/>
-                                                      <Panel>
-                                                          <TextBlock x:Name="lblStatusValue" Text="Offline" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Classes="portHoverText"/>
-                                                          <TextBlock x:Name="lblStatusGhost" Classes="readoutGhost" Text="Connected" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Width="0" Opacity="0" IsHitTestVisible="False"/>
-                                                      </Panel>
-                                                  </StackPanel>
+                                              <Button x:Name="btnTopStatus" Classes="graphHover" Width="38" Padding="0" Background="Transparent" BorderThickness="0" Cursor="Hand" HorizontalAlignment="Left" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" CornerRadius="4" RenderTransformOrigin="50%,50%" Click="TopStatus_Click" PointerPressed="TopStatus_Pressed" PointerReleased="TopStatus_Released" PointerCaptureLost="TopStatus_CaptureLost">
+                                                  <Panel Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                      <controls:ProgressRing x:Name="ringTopStatus" Width="17" Height="17" Thickness="1.5" CornerRadius="5" Value="1"/>
+                                                      <Rectangle x:Name="dotTopStatus" Width="11" Height="11" RadiusX="3.5" RadiusY="3.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                  </Panel>
                                               </Button>
-                                              <Button Classes="graphHover" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
+                                              <Button x:Name="btnTopSession" Classes="graphHover readoutFold" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
                                                   <StackPanel>
                                                       <TextBlock x:Name="lblSessionLabel" Text="SESSION" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Margin="0,0,0,3"/>
                                                       <Panel>
@@ -468,7 +479,7 @@
                                                       </Grid>
                                                   </Button>
                                               </Grid>
-                                              <Button Classes="graphHover" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
+                                              <Button x:Name="btnTopTotal" Classes="graphHover readoutFold" Background="Transparent" BorderThickness="0" Padding="8,3" Cursor="Hand" HorizontalAlignment="Left" CornerRadius="4">
                                                   <StackPanel>
                                                       <TextBlock x:Name="lblTotalLabel" Text="TOTAL" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Margin="0,0,0,3"/>
                                                       <TextBlock x:Name="lblTotalData" Text="0 MB" FontSize="11" FontWeight="Bold" FontFamily="Consolas" Classes="portHoverText"/>
@@ -634,13 +645,10 @@
                                 <pages:SplitTunnelPage x:Name="pageSplit"/>
                             </Grid>
                         </Panel>
-                        <Panel x:Name="viewSettings" Margin="0">
+                       <Panel x:Name="viewProfiles" Margin="0">
+                            <pages:ProfilesPage x:Name="pageProfiles"/>
+                        </Panel>                        <Panel x:Name="viewSettings" Margin="0">
                             <pages:SettingsPage />
-                        </Panel>
-                        <Panel x:Name="viewThemes" Margin="0">
-                            <Grid>
-                                <pages:ThemesPage/>
-                            </Grid>
                         </Panel>
                         <Panel x:Name="viewAbout" Margin="0">
                             <Grid>
@@ -659,11 +667,57 @@
 
                     <Border x:Name="LightDismissOverlay" Grid.ColumnSpan="2" Background="#01000000" IsVisible="False" PointerPressed="LightDismissOverlay_PointerPressed" ZIndex="200"/>
 
+                    <Popup x:Name="ProfilePopup" Placement="BottomEdgeAlignedRight"
+                           HorizontalOffset="12" VerticalOffset="-9" IsLightDismissEnabled="False" Closed="ProfilePopup_Closed">
+                        <Border x:Name="ProfilePopupCard" Classes="popupContent" Background="#F20A0C0F" BorderBrush="#2D3748"
+                                BorderThickness="1" CornerRadius="8" Padding="5" Margin="12"
+                                BoxShadow="0 6 18 -2 #E6000000" MinWidth="200">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,2">
+                                    <TextBlock x:Name="lblProfilePopupTitle" Grid.Column="0" Text="PROFILES" FontSize="10" FontWeight="Bold"
+                                               Foreground="#A0AEC0" LetterSpacing="1" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    <Button x:Name="btnProfilePickerAddEdit" Grid.Column="1" Click="ProfilePickerAddEdit_Click"
+                                            Background="#1AFFFFFF" BorderThickness="0" CornerRadius="4" Padding="8,3" Cursor="Hand"
+                                            FontSize="9" FontWeight="Bold" Foreground="#E2E8F0" LetterSpacing="1" Content="ADD/EDIT"
+                                            MinWidth="0" MinHeight="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+                                </Grid>
+                                <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl x:Name="lstProfilePicker">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Spacing="2"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:ProfilePickerItem">
+                                                <Button Classes="countryControl" Click="ProfilePickerOption_Click"
+                                                        Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
+                                                        Padding="8,6" Cursor="Hand" CornerRadius="4">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                                                        <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{Binding Swatch}" VerticalAlignment="Center"
+                                                                 Margin="0,0,8,0" IsVisible="{Binding HasSwatch}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11" FontWeight="SemiBold"
+                                                                   Foreground="#E2E8F0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                        <PathIcon Grid.Column="2" Data="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"
+                                                                  Width="11" Height="11" Foreground="#68D391" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                                  IsVisible="{Binding IsActive}"/>
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
                 </Grid>
 
                 <controls:NavigationBar x:Name="navBar" Grid.RowSpan="2" HorizontalAlignment="Left"
                                         VerticalAlignment="Stretch" ZIndex="1200"
                                         NavChanged="NavBar_NavChanged"
+                                        ProfilesOverlayToggled="NavBar_ProfilesOverlayToggled"
                                         AdBlockerToggled="NavBar_AdBlockerToggled"/>
 
                 <Border x:Name="ToastBorder"

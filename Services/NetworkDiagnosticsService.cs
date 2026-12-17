@@ -96,7 +96,7 @@ namespace CrimsonX.Services
 
         private int _geoRun;
 
-        public void StartGeoTrace()
+        public void StartGeoTrace(bool warmUp = false)
         {
             int run = ++_geoRun;
             if (_geoCts != null)
@@ -119,7 +119,7 @@ namespace CrimsonX.Services
                         GeoTraceCompleted?.Invoke(new GeoTraceResult { Error = down, Failure = GeoFailure.Failed });
                         return;
                     }
-                    var hit = await TraceGeoAsync(token).ConfigureAwait(false);
+                    var hit = await TraceGeoAsync(token, warmUp).ConfigureAwait(false);
                     if (run != _geoRun) return;
                     if (hit.Ip.Length == 0)
                     {
@@ -201,7 +201,15 @@ namespace CrimsonX.Services
             catch { return false; }
         }
 
-        private async Task<TraceHit> TraceGeoAsync(CancellationToken token)
+        private static Task FillFromSourceAsync(HttpClient client, string source, TraceHit hit, CancellationToken token)
+        {
+            if (source == "cloudflare") return FillFromCloudflareAsync(client, hit, token);
+            if (source == "geojs") return FillFromGeojsAsync(client, hit, token);
+            if (source == "myip") return FillFromMyIpAsync(client, hit, token);
+            return FillFromIpifyAsync(client, hit, token);
+        }
+
+        private async Task<TraceHit> TraceGeoAsync(CancellationToken token, bool warmUp)
         {
             var failures = new List<string>();
             int timeouts = 0;
@@ -215,16 +223,27 @@ namespace CrimsonX.Services
                 var sw = Stopwatch.StartNew();
                 try
                 {
-                    if (source == "cloudflare") await FillFromCloudflareAsync(client, attempt, cts.Token).ConfigureAwait(false);
-                    else if (source == "geojs") await FillFromGeojsAsync(client, attempt, cts.Token).ConfigureAwait(false);
-                    else if (source == "myip") await FillFromMyIpAsync(client, attempt, cts.Token).ConfigureAwait(false);
-                    else await FillFromIpifyAsync(client, attempt, cts.Token).ConfigureAwait(false);
+                    await FillFromSourceAsync(client, source, attempt, cts.Token).ConfigureAwait(false);
                     sw.Stop();
                     if (attempt.Ip.Length > 0)
                     {
-                        attempt.Ms = sw.ElapsedMilliseconds;
+                        long firstMs = sw.ElapsedMilliseconds;
+                        attempt.Ms = firstMs;
                         attempt.Source = source;
                         attempt.Failure = GeoFailure.None;
+                        if (warmUp)
+                        {
+                            try
+                            {
+                                var probe = new TraceHit();
+                                sw.Restart();
+                                await FillFromSourceAsync(client, source, probe, cts.Token).ConfigureAwait(false);
+                                sw.Stop();
+                                if (probe.Ip.Length > 0) attempt.Ms = sw.ElapsedMilliseconds;
+                            }
+                            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                            catch { attempt.Ms = firstMs; }
+                        }
                         return attempt;
                     }
                     failures.Add($"{source}: no ip in the reply ({sw.ElapsedMilliseconds} ms)");

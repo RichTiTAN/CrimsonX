@@ -29,11 +29,11 @@ public class AppRuleViewModel
 {
     private static readonly Dictionary<string, Bitmap?> DefaultIconCache = new();
     private static readonly Queue<string> DefaultIconOrder = new();
-    private const int DefaultIconCacheLimit = 256;
+    private const int DefaultIconCacheLimit = 64;
 
     private static readonly Dictionary<string, Bitmap?> CustomIconCache = new(StringComparer.Ordinal);
     private static readonly Queue<string> CustomIconOrder = new();
-    private const int CustomIconCacheLimit = 64;
+    private const int CustomIconCacheLimit = 32;
 
     public string  RuleId     { get; }
     public bool    IsEnabled  { get; set; }
@@ -134,7 +134,7 @@ public class AppRuleViewModel
         {
             var bytes = Convert.FromBase64String(base64);
             using var ms = new MemoryStream(bytes);
-            bmp = new Bitmap(ms);
+            bmp = Bitmap.DecodeToWidth(ms, 48, BitmapInterpolationMode.HighQuality);
         }
         catch { bmp = null; }
         CustomIconCache[base64] = bmp;
@@ -154,7 +154,7 @@ public class AppRuleViewModel
         try
         {
             using var stream = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CrimsonX/Assets/icons/" + assetName));
-            return Bitmap.DecodeToWidth(stream, 96, BitmapInterpolationMode.HighQuality);
+            return Bitmap.DecodeToWidth(stream, 48, BitmapInterpolationMode.HighQuality);
         }
         catch
         {
@@ -173,6 +173,7 @@ public partial class AppsGamesOverlay : UserControl
 
     private long _renderedSignature;
     private string _renderedFilterKey = "";
+    private bool _rowsReleased;
 
     private int _ruleStreamGeneration;
 
@@ -345,6 +346,25 @@ public partial class AppsGamesOverlay : UserControl
         StopOptimizeWatch();
     }
 
+    internal void ReleaseTransientData()
+    {
+        _searchDebounceTimer?.Stop();
+        _scrollIdleTimer?.Stop();
+        _dragHelper?.Detach();
+        _dragHelper = null;
+        if (!string.IsNullOrEmpty(_editingRuleId) || !string.IsNullOrEmpty(_editingDefaultRuleId)) return;
+        if (_isClosing || _isClosingDefaultEditor) return;
+        var panEditor = this.FindControl<Border>("panEditor");
+        if (panEditor != null && panEditor.Opacity > 0) return;
+        var panDefaultEditor = this.FindControl<Border>("panDefaultEditor");
+        if (panDefaultEditor != null && panDefaultEditor.Opacity > 0) return;
+        if (_ruleRows.Count == 0) return;
+        _ruleStreamGeneration++;
+        _ruleRows.Clear();
+        _rowsReleased = true;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+    }
+
     private void OnScrollerScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (e.OffsetDelta.Y != 0) ShowScrollerBar();
@@ -379,9 +399,11 @@ public partial class AppsGamesOverlay : UserControl
         using var _busy = CrimsonX.Services.UiBusy.Scope("apps & games rules");
         _rules = AppRulesService.Load();
         EnsureDefaultRules();
-        if (RulesSignature(_rules) != _renderedSignature || FilterKey() != _renderedFilterKey)
+        if (_rowsReleased || RulesSignature(_rules) != _renderedSignature || FilterKey() != _renderedFilterKey)
             RefreshList(stream: true);
-        CloseEditor(); 
+        var panEditor = this.FindControl<Border>("panEditor");
+        if (!string.IsNullOrEmpty(_editingRuleId) || (panEditor != null && panEditor.Opacity > 0))
+            CloseEditor();
         CloseDefaultEditor(true);
         UpdateOverlaySplitUI();
         ApplyMasterRulesVisual();
@@ -417,6 +439,7 @@ public partial class AppsGamesOverlay : UserControl
         if (!ReferenceEquals(lst.ItemsSource, _ruleRows)) lst.ItemsSource = _ruleRows;
         _renderedSignature = RulesSignature(_rules);
         _renderedFilterKey = FilterKey();
+        _rowsReleased = false;
         int generation = ++_ruleStreamGeneration;
         _ruleRows.Clear();
         if (!stream)
@@ -552,6 +575,26 @@ public partial class AppsGamesOverlay : UserControl
             UpdateOverlayConnectUI();
         }
     }
+
+    private static string RuleApplySignature(AppGameRule rule)
+        => string.Join("\u0001",
+            rule.IsEnabled ? "1" : "0",
+            rule.IsPinned ? "1" : "0",
+            rule.AppType ?? "",
+            rule.ExeName ?? "",
+            rule.IconBase64 ?? "",
+            rule.IconAsset ?? "",
+            rule.DefaultKey ?? "",
+            string.Join("\u0002", rule.ProcessNames ?? new List<string>()),
+            string.Join("\u0002", rule.Domains ?? new List<string>()),
+            rule.Country ?? "",
+            rule.Region ?? "",
+            rule.TcpRouting ?? "",
+            rule.UdpRouting ?? "",
+            rule.TcpAdapter ?? "",
+            rule.UdpAdapter ?? "",
+            rule.CustomProxyRaw ?? "",
+            rule.CustomProxyLabel ?? "");
 
     private const int SearchDebounceMs = 200;
 
@@ -1058,7 +1101,7 @@ catch (Exception ex)
         var cb = this.FindControl<ComboBox>(comboName);
         if (cb == null) return;
         string text = cb.Text ?? "";
-        var entries = AppCustomConfigStore.Load(_cfg);
+        var entries = AppCustomConfigStore.LoadIndex(_cfg);
         bool wasSuppressed = _suppressCustomPoolSync;
         _suppressCustomPoolSync = true;
         try
@@ -1289,7 +1332,7 @@ catch (Exception ex)
         {
             int index = cb.SelectedIndex - 1;
             if (!_customProxyEntries.TryGetValue(boxName, out var listed) || index >= listed.Count) return;
-            raw = listed[index].Raw;
+            raw = AppCustomConfigStore.LoadRawByKey(_cfg, listed[index].Key);
         }
         ShowCustomProxyInBox(boxName, raw);
     }
@@ -1443,9 +1486,13 @@ catch (Exception ex)
         }
         if (!await ValidateCustomProxyBeforeSubmitAsync("cbCustomProxy", cbTcpR, cbUdpR)) return;
         AppGameRule rule;
+        string before = "";
+        bool editing = false;
         if (!string.IsNullOrEmpty(_editingRuleId))
         {
             rule = _rules.FirstOrDefault(r => r.Id == _editingRuleId) ?? new AppGameRule();
+            editing = _rules.Contains(rule);
+            if (editing) before = RuleApplySignature(rule);
         }
         else
         {
@@ -1479,7 +1526,8 @@ catch (Exception ex)
         var cbCustomProxy = this.FindControl<ComboBox>("cbCustomProxy");
         if (cbCustomProxy != null) cbCustomProxy.Text = cbCustomProxy.Text?.Trim() ?? "";
         ApplyCustomProxyToRule(rule, "cbCustomProxy");
-        SaveRules(rule.IsEnabled);
+        bool labelOnly = editing && string.Equals(before, RuleApplySignature(rule), StringComparison.Ordinal);
+        SaveRules(rule.IsEnabled && !labelOnly);
         RefreshList();
         CloseEditor();
     }
@@ -1930,7 +1978,7 @@ catch (Exception ex)
                     if (result != "Yes") return;
                     MainWindow.Instance.SwitchToVpnMode();
                 }
-                if (!CrimsonX.Services.ConnectivityService.HasUsableConnection())
+                if (!await Task.Run(() => CrimsonX.Services.ConnectivityService.HasUsableConnection()))
                 {
                     var noNetDlg = new CrimsonX.Dialogs.ConfirmDialog(
                         CrimsonX.Localization.AppStrings.NoInternetTitle,
@@ -1968,7 +2016,8 @@ catch (Exception ex)
                 if (ok)
                 {
                     _hasPendingRuleChanges = false;
-                    main.ShowToast(CrimsonX.Localization.AppStrings.ToastRulesApplied, kind: ToastKind.Success);
+                    if (!main.ExitNodeDroppedOnLastRestart)
+                        main.ShowToast(CrimsonX.Localization.AppStrings.ToastRulesApplied, kind: ToastKind.Success);
                 }
                 else if (_state.IsConnected)
                 {
@@ -1993,7 +2042,8 @@ catch (Exception ex)
 
         private void OnConnectionProgress(int percent)
         {
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => SetOverlayConnectProgress(percent));
+            if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) SetOverlayConnectProgress(percent);
+            else global::Avalonia.Threading.Dispatcher.UIThread.Post(() => SetOverlayConnectProgress(percent));
         }
 
         private void OnRulesApplied()
@@ -2005,6 +2055,7 @@ catch (Exception ex)
 
         private void SetOverlayConnectProgress(int percent)
         {
+            using var _busy = CrimsonX.Services.UiBusy.Scope("overlay connect progress");
             if (percent < 0)
             {
                 _overlayFillTarget = -1;
@@ -2026,6 +2077,7 @@ catch (Exception ex)
                 _overlayBreathTimer?.Stop();
                 return;
             }
+            if (Avalonia.Controls.TopLevel.GetTopLevel(this) == null) return;
             if (_overlayFillTimer == null)
             {
                 _overlayFillTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
@@ -2190,6 +2242,9 @@ catch (Exception ex)
         {
             var box = this.FindControl<Border>("panApplyChangesBox");
             if (box == null) return;
+            bool hit = CrimsonX.Services.ConnectPhaseUi.CanApplyChanges(show, IsReapplying);
+            if (box.IsHitTestVisible != hit) box.IsHitTestVisible = hit;
+            if (_bottomBarHooked && show == _applyChangesBoxVisible) return;
             _applyChangesBoxVisible = show;
             if (!_bottomBarHooked)
             {

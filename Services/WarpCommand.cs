@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -22,15 +23,40 @@ namespace CrimsonX.Services
         public static List<string> Build(WarpEndpoint endpoint, string? protocol)
         {
             var args = WarpProtocols.Args(protocol);
+            if (endpoint.ObfuscationPort <= 0)
+                args.AddRange(new[] { "--scan", "balanced" });
             args.AddRange(new[]
             {
-                "--scan", "balanced",
                 endpoint.Family == "v6" ? "-6" : endpoint.Family == "dual" ? "--dual" : "-4",
                 endpoint.Family == "v6" ? "--no-quick-reconnect" : "--quick-reconnect",
                 "--bind", endpoint.SocksHostPort,
                 "--config", "aether.toml",
                 "--log-level", "info"
             });
+            if (endpoint.ObfuscationPort > 0)
+            {
+                args.Add("--peer");
+                args.Add("127.0.0.1:" + endpoint.ObfuscationPort);
+            }
+            if (endpoint.FragmentTls)
+            {
+                var (size, delay) = WarpObfuscation.FragmentTuning(endpoint.DpiPreset);
+                args.Add("--fragment");
+                args.Add("--fragment-size");
+                args.Add(size);
+                args.Add("--fragment-delay");
+                args.Add(delay);
+            }
+            if (!string.IsNullOrEmpty(endpoint.AetherOpener))
+            {
+                args.Add("--opener");
+                args.Add(endpoint.AetherOpener);
+            }
+            if (string.Equals(WarpProtocols.Normalise(protocol), WarpProtocols.Gool, StringComparison.Ordinal))
+            {
+                args.Add("--nat64");
+                args.Add("off");
+            }
             if (WarpProtocols.UsesMasque(protocol) && WarpProtocols.IsValidSni(endpoint.Sni))
             {
                 args.Add("--masque-sni");
@@ -42,6 +68,87 @@ namespace CrimsonX.Services
                 args.Add(endpoint.UpstreamUrl);
             }
             return args;
+        }
+
+        public static List<string> Build(WarpEndpoint endpoint, string? protocol, string? engine)
+        {
+            return WarpEngines.UsesUsque(engine)
+                ? UsqueCommand.Build(endpoint, protocol)
+                : Build(endpoint, protocol);
+        }
+    }
+
+    public static class UsqueCommand
+    {
+        public static List<string> Build(WarpEndpoint endpoint, string? protocol)
+        {
+            var args = new List<string>
+            {
+                "--masque", Masque(protocol),
+                "--bind", endpoint.SocksHostPort,
+                "--mtu", "1280",
+                "--family", Family(endpoint.Family),
+                "--identity", Path.Combine(endpoint.InstanceDir, "usque-identity.json")
+            };
+            if (WarpProtocols.UsesMasque(protocol) && WarpProtocols.IsValidSni(endpoint.Sni))
+            {
+                args.Add("--sni");
+                args.Add(endpoint.Sni.Trim());
+            }
+            if (endpoint.ObfuscationPort > 0)
+            {
+                args.Add("--endpoint");
+                args.Add("127.0.0.1:" + endpoint.ObfuscationPort);
+            }
+            else
+            {
+                foreach (string source in BindIps(endpoint))
+                {
+                    args.Add("--bind-ip");
+                    args.Add(source);
+                }
+            }
+            if (endpoint.MasqueConnections > 1)
+            {
+                args.Add("--connections");
+                args.Add(endpoint.MasqueConnections.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return args;
+        }
+
+        private static List<string> BindIps(WarpEndpoint endpoint)
+        {
+            var result = new List<string>(2);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool allowV4 = !string.Equals(endpoint.Family, "v6", StringComparison.Ordinal);
+            bool allowV6 = !string.Equals(endpoint.Family, "v4", StringComparison.Ordinal);
+            Add(endpoint.AdapterIp4, false);
+            Add(endpoint.AdapterIp6, true);
+            Add(endpoint.AdapterIp, endpoint.AdapterIp.Contains(':'));
+            return result;
+
+            void Add(string? raw, bool v6)
+            {
+                string ip = (raw ?? "").Trim();
+                if (ip.Length == 0 || (ip.Contains(':') != v6)) return;
+                if (v6 ? !allowV6 : !allowV4) return;
+                if (seen.Add(ip)) result.Add(ip);
+            }
+        }
+
+        private static string Masque(string? protocol)
+        {
+            string value = WarpProtocols.Normalise(protocol);
+            if (string.Equals(value, WarpProtocols.MasqueH3, StringComparison.Ordinal)) return "h3";
+            if (string.Equals(value, WarpProtocols.MasqueH2, StringComparison.Ordinal)) return "h2";
+            return "auto";
+        }
+
+        private static string Family(string family)
+        {
+            if (string.Equals(family, "v6", StringComparison.Ordinal)) return "v6";
+            if (string.Equals(family, "v4", StringComparison.Ordinal)) return "v4";
+            return "auto";
         }
     }
 
@@ -89,6 +196,9 @@ namespace CrimsonX.Services
             var inbounds = new JArray();
             var outbounds = new JArray();
             var rules = new JArray();
+            bool needsLocal = plan.Endpoints.Any(endpoint =>
+                endpoint.ShimPort > 0 && !endpoint.IsDefault && endpoint.ObfuscationPort > 0);
+            if (needsLocal) outbounds.Add(Freedom("warp-shim-local", ""));
             foreach (var endpoint in plan.Endpoints)
             {
                 if (endpoint.ShimPort <= 0 || endpoint.IsDefault) continue;
@@ -101,6 +211,8 @@ namespace CrimsonX.Services
                     ["protocol"] = "socks",
                     ["settings"] = new JObject { ["auth"] = "noauth", ["udp"] = true }
                 });
+                if (endpoint.ObfuscationPort > 0)
+                    rules.Add(Rule(inboundTag, "warp-shim-local", "127.0.0.0/8"));
                 string v4 = SourceOf(endpoint, false);
                 string v6 = SourceOf(endpoint, true);
                 if (v4.Length > 0 && v6.Length > 0)
@@ -147,13 +259,17 @@ namespace CrimsonX.Services
             return adapterIsV6 == wantV6 ? endpoint.AdapterIp : "";
         }
 
-        private static JObject Freedom(string tag, string source) => new JObject
+        private static JObject Freedom(string tag, string source)
         {
-            ["tag"] = tag,
-            ["protocol"] = "freedom",
-            ["settings"] = new JObject(),
-            ["sendThrough"] = source
-        };
+            var outbound = new JObject
+            {
+                ["tag"] = tag,
+                ["protocol"] = "freedom",
+                ["settings"] = new JObject()
+            };
+            if (source.Length > 0) outbound["sendThrough"] = source;
+            return outbound;
+        }
 
         private static JObject Rule(string inboundTag, string outboundTag, string ip)
         {

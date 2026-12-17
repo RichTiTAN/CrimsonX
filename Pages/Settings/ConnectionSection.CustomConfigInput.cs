@@ -18,7 +18,7 @@ using CrimsonX.Services;
 
 namespace CrimsonX.Pages
 {
-    public partial class SettingsPage
+    public partial class ConnectionSection
     {
         private bool _customConfigInputAttached;
         private bool _customConfigsDirty;
@@ -27,6 +27,8 @@ namespace CrimsonX.Pages
         private bool _customConfigDraftActive;
         private string _draftConfig1 = "";
         private string _draftConfig2 = "";
+        private bool _draftAuto1;
+        private bool _draftAuto2;
 
         private void MarkCustomConfigsTextDirty()
         {
@@ -45,20 +47,6 @@ namespace CrimsonX.Pages
             if (dirty) reason = "config text";
             if (cfg != null)
             {
-                var fetch = this.FindControl<ToggleButton>("togFetchConfigWhenOne");
-                if (fetch != null && (fetch.IsChecked ?? false) != cfg.FetchConfigWhenOneProvided)
-                {
-                    dirty = true;
-                    if (reason.Length == 0) reason = "fetch switch";
-                }
-
-                var obfuscation = this.FindControl<ToggleButton>("togCustomConfigObfuscation");
-                if (obfuscation != null && (obfuscation.IsChecked ?? false) != cfg.EnableCustomConfigObfuscation)
-                {
-                    dirty = true;
-                    if (reason.Length == 0) reason = "obfuscation switch";
-                }
-
                 var per = this.FindControl<ToggleButton>("togPerConfigAdapter");
                 bool perOn = per?.IsChecked == true;
                 if (perOn != cfg.EnablePerConfigAdapters)
@@ -104,18 +92,32 @@ namespace CrimsonX.Pages
             if (perTogDirty != null && perTogDirty.IsChecked != cfg.EnablePerConfigAdapters) return true;
             if (_customConfigDraftActive
                 && (!string.Equals(_draftConfig1 ?? "", cfg.CustomConfig1 ?? "", StringComparison.Ordinal)
-                    || !string.Equals(_draftConfig2 ?? "", cfg.CustomConfig2 ?? "", StringComparison.Ordinal)))
+                    || !string.Equals(_draftConfig2 ?? "", cfg.CustomConfig2 ?? "", StringComparison.Ordinal)
+                    || _draftAuto1 != cfg.CustomConfig1Auto
+                    || _draftAuto2 != cfg.CustomConfig2Auto))
                 return true;
 
             for (int slot = 1; slot <= 2; slot++)
             {
+                bool storedAuto = slot == 2 ? cfg.CustomConfig2Auto : cfg.CustomConfig1Auto;
                 string stored = slot == 2 ? cfg.CustomConfig2 ?? "" : cfg.CustomConfig1 ?? "";
+                if (storedAuto)
+                {
+                    if (AutoLabelDiffers(SlotBoxKey(slot)) || AutoLabelDiffers(QuickSlotBoxKey(slot))) return true;
+                    continue;
+                }
                 string title = stored.Length == 0 ? "" : ConfigBoxTitle(stored);
                 if (ConfigBoxDiffers(SlotBoxKey(slot), stored, title)
                     || ConfigBoxDiffers(QuickSlotBoxKey(slot), stored, title))
                     return true;
             }
             return false;
+        }
+
+        private bool AutoLabelDiffers(string key)
+        {
+            if (ConfigBoxes.Box(key) == null) return false;
+            return !string.Equals(ConfigBoxes.Text(key), AppStrings.CustomProxyAuto, StringComparison.Ordinal);
         }
 
         private bool ConfigBoxDiffers(string key, string stored, string title)
@@ -144,6 +146,8 @@ namespace CrimsonX.Pages
             if (cfg == null) return;
             _draftConfig1 = cfg.CustomConfig1 ?? "";
             _draftConfig2 = cfg.CustomConfig2 ?? "";
+            _draftAuto1 = cfg.CustomConfig1Auto;
+            _draftAuto2 = cfg.CustomConfig2Auto;
             _customConfigDraftActive = true;
         }
 
@@ -153,6 +157,9 @@ namespace CrimsonX.Pages
             if (cfg == null || !_customConfigDraftActive) return;
             cfg.CustomConfig1 = _draftConfig1;
             cfg.CustomConfig2 = _draftConfig2;
+            cfg.CustomConfig1Auto = _draftAuto1;
+            cfg.CustomConfig2Auto = _draftAuto2;
+            if (cfg.CustomConfig1Auto && cfg.CustomConfig2Auto) cfg.CustomConfig2Auto = false;
         }
 
         private void DiscardCustomConfigsDraft()
@@ -160,6 +167,8 @@ namespace CrimsonX.Pages
             _customConfigDraftActive = false;
             _draftConfig1 = "";
             _draftConfig2 = "";
+            _draftAuto1 = false;
+            _draftAuto2 = false;
             _customConfigsTextDirty = false;
             _customConfigsDirty = false;
 
@@ -173,6 +182,7 @@ namespace CrimsonX.Pages
             ShowCustomConfigSlot(1, cfg.CustomConfig1 ?? "");
             ShowCustomConfigSlot(2, cfg.CustomConfig2 ?? "");
             SyncCustomConfigSwitchesFromConfig();
+            ScheduleConfigCombosRefresh();
             UpdateCustomConfigsSubmitVisibility();
         }
 
@@ -180,19 +190,6 @@ namespace CrimsonX.Pages
         {
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
-            bool wasInit = _isInitializingSettings;
-            _isInitializingSettings = true;
-            try
-            {
-                var fetch = this.FindControl<ToggleButton>("togFetchConfigWhenOne");
-                if (fetch != null) fetch.IsChecked = cfg.FetchConfigWhenOneProvided;
-                var obfuscation = this.FindControl<ToggleButton>("togCustomConfigObfuscation");
-                if (obfuscation != null) obfuscation.IsChecked = cfg.EnableCustomConfigObfuscation;
-            }
-            finally
-            {
-                _isInitializingSettings = wasInit;
-            }
             SyncCustomConfigSlotSwitches();
             SyncCustomConfigMasterSwitch();
             SyncPerConfigAdapterPanel();
@@ -214,6 +211,13 @@ namespace CrimsonX.Pages
         {
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
+            if (enabled && IsAutoStaged(slot) && !OtherSlotHasRaw(cfg, slot))
+            {
+                MainWindow.Instance?.ShowToast(AppStrings.CustomAutoNeedsConfig, ToastKind.Error);
+                SyncCustomConfigSlotSwitches();
+                SyncCustomConfigMasterSwitch();
+                return;
+            }
             bool tunnelBefore = CustomConfigSelection.AnyTunnelRaw(cfg);
             if (!CustomConfigSlotHasVisibleRaw(cfg, slot)) enabled = false;
             bool before = slot == 2 ? cfg.CustomConfig2Enabled : cfg.CustomConfig1Enabled;
@@ -250,14 +254,15 @@ namespace CrimsonX.Pages
                 {
                     bool flag = slot == 2 ? cfg.CustomConfig2Enabled : cfg.CustomConfig1Enabled;
                     bool hasRaw = CustomConfigSlotHasVisibleRaw(cfg, slot);
-                    bool on = hasRaw && flag;
+                    bool canEnable = hasRaw && !(IsAutoStaged(slot) && !OtherSlotHasRaw(cfg, slot));
+                    bool on = canEnable && flag;
                     var toggle = this.FindControl<ToggleSwitch>(slot == 2 ? "togCustomConfig2" : "togCustomConfig1");
                     if (toggle != null)
                     {
                         toggle.IsChecked = on;
-                        toggle.IsEnabled = hasRaw;
+                        toggle.IsEnabled = canEnable;
                     }
-                    quick?.SetCustomConfigSlotToggle(slot, on, hasRaw);
+                    quick?.SetCustomConfigSlotToggle(slot, on, canEnable);
                 }
             }
             finally
@@ -293,14 +298,88 @@ namespace CrimsonX.Pages
             {
                 bool flag = slot == 2 ? cfg.CustomConfig2Enabled : cfg.CustomConfig1Enabled;
                 if (!flag) continue;
-                if (CustomConfigSlotHasVisibleRaw(cfg, slot)) return true;
+                if (!CustomConfigSlotHasVisibleRaw(cfg, slot)) continue;
+                if (IsAutoStaged(slot) && !OtherSlotHasRaw(cfg, slot)) continue;
+                return true;
             }
             return false;
         }
 
         private bool CustomConfigSlotHasVisibleRaw(AppConfig cfg, int slot)
             => !string.IsNullOrWhiteSpace(GetConfigRaw(cfg, slot))
+               || IsAutoStaged(slot)
                || !string.IsNullOrWhiteSpace(this.FindControl<ComboBox>(ConfigComboName(slot))?.Text);
+
+        private bool IsAutoStaged(int slot)
+        {
+            var cfg = MainWindow.Instance?.Config;
+            if (cfg == null) return false;
+            if (_customConfigDraftActive) return slot == 2 ? _draftAuto2 : _draftAuto1;
+            return slot == 2 ? cfg.CustomConfig2Auto : cfg.CustomConfig1Auto;
+        }
+
+        private bool OtherSlotHasRaw(AppConfig cfg, int slot)
+        {
+            int other = slot == 2 ? 1 : 2;
+            if (IsAutoStaged(other)) return false;
+            if (!string.IsNullOrWhiteSpace(GetConfigRaw(cfg, other))) return true;
+            string text = (this.FindControl<ComboBox>(ConfigComboName(other))?.Text ?? "").Trim();
+            return text.Length > 0 && !string.Equals(text, AppStrings.CustomProxyNone, StringComparison.Ordinal);
+        }
+
+        private bool CustomAutoNeedsPair(AppConfig? cfg)
+        {
+            if (cfg == null) return false;
+            for (int slot = 1; slot <= 2; slot++)
+            {
+                if (!IsAutoStaged(slot)) continue;
+                if (!OtherSlotHasRaw(cfg, slot)) return true;
+            }
+            return false;
+        }
+
+        private bool _configCombosRefreshScheduled;
+
+        private void ScheduleConfigCombosRefresh()
+        {
+            if (_configCombosRefreshScheduled) return;
+            _configCombosRefreshScheduled = true;
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                _configCombosRefreshScheduled = false;
+                if (_isInitializingSettings) return;
+                RefreshConfigCombos();
+            });
+        }
+
+        private void SetSlotAuto(int slot, bool auto)
+        {
+            var cfg = MainWindow.Instance?.Config;
+            if (cfg == null) return;
+            EnsureCustomConfigDraft();
+            bool was1 = _draftAuto1;
+            bool was2 = _draftAuto2;
+            if (auto)
+            {
+                if (slot == 2)
+                {
+                    _draftConfig2 = "";
+                    _draftAuto2 = true;
+                    _draftAuto1 = false;
+                }
+                else
+                {
+                    _draftConfig1 = "";
+                    _draftAuto1 = true;
+                    _draftAuto2 = false;
+                }
+                ResetStagedAdapter(slot);
+            }
+            else if (slot == 2) _draftAuto2 = false;
+            else _draftAuto1 = false;
+            if (slot == 1 || was1 != _draftAuto1) ShowCustomConfigSlot(1, GetConfigRaw(cfg, 1));
+            if (slot == 2 || was2 != _draftAuto2) ShowCustomConfigSlot(2, GetConfigRaw(cfg, 2));
+        }
 
         private void ResetStagedAdapter(int slot)
         {
@@ -332,6 +411,21 @@ namespace CrimsonX.Pages
             string raw = box?.Text ?? "";
             if (string.Equals(box?.Name, ConfigComboName(2), StringComparison.Ordinal)) CrimsonX.Services.TunnelDrafts.SetSlot(2, raw);
             else if (string.Equals(box?.Name, ConfigComboName(1), StringComparison.Ordinal)) CrimsonX.Services.TunnelDrafts.SetSlot(1, raw);
+            int slot = box?.Name != null && box.Name.EndsWith("2", StringComparison.Ordinal) ? 2 : 1;
+            bool isAutoLabel = string.Equals(raw.Trim(), AppStrings.CustomProxyAuto, StringComparison.Ordinal);
+            if (!isAutoLabel && IsAutoStaged(slot))
+            {
+                EnsureCustomConfigDraft();
+                ClearStagedAuto(slot);
+                SyncCustomConfigSlotSwitches();
+                SyncCustomConfigMasterSwitch();
+                ScheduleConfigCombosRefresh();
+            }
+            else if (isAutoLabel && !IsAutoStaged(slot))
+            {
+                SetSlotAuto(slot, true);
+                ScheduleConfigCombosRefresh();
+            }
             MarkCustomConfigsTextDirty();
         }
 
@@ -417,7 +511,16 @@ namespace CrimsonX.Pages
 
         internal void ApplyCustomConfigTitles() => ApplyCustomConfigTitles(false);
 
-        internal void ApplyCustomConfigTitles(bool force) => ConfigBoxes.ShowAll(force);
+        internal void ApplyCustomConfigTitles(bool force)
+        {
+            ConfigBoxes.ShowAll(force);
+            for (int slot = 1; slot <= 2; slot++)
+            {
+                if (!IsAutoStaged(slot)) continue;
+                ConfigBoxes.ShowLabel(SlotBoxKey(slot), AppStrings.CustomProxyAuto);
+                ConfigBoxes.ShowLabel(QuickSlotBoxKey(slot), AppStrings.CustomProxyAuto);
+            }
+        }
 
         internal async Task<bool> ApplyCustomConfigRawAsync(int slot, string raw)
         {
@@ -427,6 +530,7 @@ namespace CrimsonX.Pages
             raw = (raw ?? "").Trim();
             if (raw.Length == 0)
             {
+                if (IsAutoStaged(slot)) ClearStagedAuto(slot);
                 SetConfigRaw(cfg, slot, "");
                 ShowCustomConfigSlot(slot, "");
                 ResetStagedAdapter(slot);
@@ -442,12 +546,19 @@ namespace CrimsonX.Pages
             }
             if (verdict.Toast.Length > 0) MainWindow.Instance?.ShowToast(verdict.Toast, ToastKind.Error);
             if (verdict.Raw.Length > 0) raw = verdict.Raw;
+            if (IsAutoStaged(slot)) ClearStagedAuto(slot);
             SetConfigRaw(cfg, slot, raw);
             RefreshConfigCombos();
             RefreshSavedConfigs();
             ShowCustomConfigSlot(slot, raw);
             MarkCustomConfigsTextDirty();
             return true;
+        }
+
+        private void ClearStagedAuto(int slot)
+        {
+            if (slot == 2) _draftAuto2 = false;
+            else _draftAuto1 = false;
         }
 
         internal void ShowCustomConfigSlotsFromConfig()
@@ -460,8 +571,16 @@ namespace CrimsonX.Pages
 
         private void ShowCustomConfigSlot(int slot, string raw)
         {
-            ConfigBoxes.Show(SlotBoxKey(slot), raw);
-            ConfigBoxes.Show(QuickSlotBoxKey(slot), raw);
+            if (IsAutoStaged(slot))
+            {
+                ConfigBoxes.ShowLabel(SlotBoxKey(slot), AppStrings.CustomProxyAuto);
+                ConfigBoxes.ShowLabel(QuickSlotBoxKey(slot), AppStrings.CustomProxyAuto);
+            }
+            else
+            {
+                ConfigBoxes.Show(SlotBoxKey(slot), raw);
+                ConfigBoxes.Show(QuickSlotBoxKey(slot), raw);
+            }
             SyncCustomConfigSlotSwitches();
             SyncCustomConfigMasterSwitch();
         }
@@ -473,6 +592,7 @@ namespace CrimsonX.Pages
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return "";
             EnsureCustomConfigDraft();
+            if (IsAutoStaged(SlotOfKey(key))) return "";
             return ConfigBoxes.Resolve(key,
                 visible => AdoptableConfigText(visible),
                 visible => SavedConfigRawForTitle(cfg, visible));
@@ -485,11 +605,11 @@ namespace CrimsonX.Pages
         private static string SavedConfigRawForTitle(AppConfig cfg, string visible)
         {
             if (cfg == null || visible.Length == 0) return "";
-            foreach (var entry in AppCustomConfigStore.Load(cfg))
+            foreach (var entry in AppCustomConfigStore.LoadIndex(cfg))
             {
                 if (entry == null) continue;
                 if (string.Equals((entry.Label ?? "").Trim(), visible, StringComparison.Ordinal))
-                    return (entry.Raw ?? "").Trim();
+                    return AppCustomConfigStore.LoadRawByKey(cfg, entry.Key);
             }
             return "";
         }
@@ -499,8 +619,19 @@ namespace CrimsonX.Pages
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return true;
             EnsureCustomConfigDraft();
+            int slot = SlotOfKey(key);
             string visible = ConfigBoxes.Text(key);
-            if (visible.Length == 0) return true;
+            if (visible.Length == 0)
+            {
+                if (IsAutoStaged(slot)) SetSlotAuto(slot, false);
+                return true;
+            }
+            if (string.Equals(visible, AppStrings.CustomProxyAuto, StringComparison.Ordinal))
+            {
+                if (!IsAutoStaged(slot)) SetSlotAuto(slot, true);
+                return true;
+            }
+            if (IsAutoStaged(slot)) SetSlotAuto(slot, false);
             string stored = (ReadConfigBoxRaw(key) ?? "").Trim();
             if (stored.Length > 0
                 && (string.Equals(visible, stored, StringComparison.Ordinal)
@@ -515,7 +646,6 @@ namespace CrimsonX.Pages
                 return false;
             }
             if (verdict.Toast.Length > 0) MainWindow.Instance?.ShowToast(verdict.Toast, ToastKind.Error);
-            int slot = SlotOfKey(key);
             SetConfigRaw(cfg, slot, verdict.Raw.Length > 0 ? verdict.Raw : visible);
             ShowCustomConfigSlot(slot, GetConfigRaw(cfg, slot));
             MarkCustomConfigsTextDirty();
@@ -569,6 +699,14 @@ namespace CrimsonX.Pages
                 changed = true;
             }
             if (!changed) return;
+            for (int slot = 1; slot <= 2; slot++)
+            {
+                if (!IsAutoStaged(slot) || OtherSlotHasRaw(cfg, slot)) continue;
+                if (_customConfigDraftActive) ClearStagedAuto(slot);
+                else if (slot == 2) cfg.CustomConfig2Auto = false;
+                else cfg.CustomConfig1Auto = false;
+                ShowCustomConfigSlot(slot, GetConfigRaw(cfg, slot));
+            }
             RefreshConfigCombos();
             MainWindow.Instance?.RequestConfigSave();
             SimpleLogger.Log("[CustomConfigs] A saved config was deleted, so its custom config slot was cleared.");
@@ -690,7 +828,8 @@ namespace CrimsonX.Pages
             {
                 string key = QuickSlotBoxKey(slot);
                 if (ConfigBoxes.Box(key) == null) continue;
-                ConfigBoxes.Show(key, ReadConfigBoxRaw(key));
+                if (IsAutoStaged(slot)) ConfigBoxes.ShowLabel(key, AppStrings.CustomProxyAuto);
+                else ConfigBoxes.Show(key, ReadConfigBoxRaw(key));
             }
             SyncCustomConfigSlotSwitches();
             SyncCustomConfigMasterSwitch();
@@ -700,8 +839,7 @@ namespace CrimsonX.Pages
         {
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
-            _configComboEntries = AppCustomConfigStore.Load(cfg);
-            var options = AppCustomConfigStore.DisplayOptions(_configComboEntries);
+            _configComboEntries = AppCustomConfigStore.LoadIndex(cfg);
             bool wasSuppressed = _suppressConfigComboSync;
             _suppressConfigComboSync = true;
             try
@@ -710,7 +848,8 @@ namespace CrimsonX.Pages
                 {
                     if (ConfigBoxes.Box(QuickSlotBoxKey(slot)) is not ComboBox cb) continue;
                     string text = cb.Text ?? "";
-                    cb.ItemsSource = options;
+                    bool includeAuto = !IsAutoStaged(slot == 2 ? 1 : 2);
+                    cb.ItemsSource = AppCustomConfigStore.CustomConfigDisplayOptions(_configComboEntries, includeAuto);
                     cb.SelectedIndex = -1;
                     cb.Text = text;
                 }
@@ -722,3 +861,4 @@ namespace CrimsonX.Pages
         }
     }
 }
+

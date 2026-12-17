@@ -934,10 +934,10 @@ namespace CrimsonX.Services
 
         private static WarpEndpoint? WarpForTunnel(TunnelTarget target, WarpPlan? warp = null)
         {
+            if (target.WarpEndpoint != null) return target.WarpEndpoint;
             warp ??= WarpService.CurrentPlan;
             if (warp == null || !warp.Active) return null;
-            return target.WarpEndpoint
-                ?? warp.ForAdapter(target.AdapterName, target.AdapterIp)
+            return warp.ForAdapter(target.AdapterName, target.AdapterIp)
                 ?? warp.Default
                 ?? warp.Endpoints.FirstOrDefault();
         }

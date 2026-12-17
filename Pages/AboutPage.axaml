@@ -14,9 +14,28 @@
              mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="600"
              x:Class="CrimsonX.Pages.AboutPage">
 
+    <UserControl.Styles>
+        <Style Selector="ScrollViewer#Scroller /template/ ScrollBar#PART_VerticalScrollBar">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.2"/>
+                </Transitions>
+            </Setter>
+        </Style>
+
+        <Style Selector="ScrollViewer#Scroller /template/ ScrollBar#PART_VerticalScrollBar:pointerover">
+            <Setter Property="Opacity" Value="1"/>
+        </Style>
+
+        <Style Selector="ScrollViewer#Scroller.scrolling /template/ ScrollBar#PART_VerticalScrollBar">
+            <Setter Property="Opacity" Value="1"/>
+        </Style>
+    </UserControl.Styles>
+
     <Grid>
-        <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden"
-                      behaviors:ScrollScrimBehavior.IsEnabled="True">
+        <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                      behaviors:ScrollScrimBehavior.IsEnabled="True" behaviors:SmoothScrollBehavior.ChainAtEdge="True">
             <Panel MinHeight="{Binding #Scroller.Bounds.Height}">
                 <Border x:Name="aboutContentCard" Background="Transparent" BorderThickness="0" Padding="6,5,6,7" Margin="0,0,10,20" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                     <StackPanel Spacing="6">
@@ -56,6 +75,43 @@
                         <TextBlock x:Name="lblVersion" Grid.Column="2" Text="2.0.0" FontSize="14" FontWeight="Bold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
+
+                <StackPanel Spacing="0">
+                    <Border x:Name="panChangelogToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                        <Button x:Name="btnChangelogToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="15,10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="BtnChangelogToggle_Click">
+                            <Grid ColumnDefinitions="Auto,*,Auto" MinHeight="24">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <PathIcon Data="M19,3H5C3.9,3 3,3.9 3,5V19C3,20.1 3.9,21 5,21H19C20.1,21 21,20.1 21,19V5C21,3.9 20.1,3 19,3M19,19H5V5H19V19M7,7H17V9H7V7M7,11H17V13H7V11M7,15H14V17H7V15Z" Width="14" Height="14" Foreground="#8B949E"/>
+                                    <TextBlock x:Name="lblChangelog" Text="CHANGE LOGS" FontSize="11" FontWeight="SemiBold" Foreground="#8B949E" LetterSpacing="1" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <PathIcon x:Name="icoChangelogExpander" Grid.Column="2" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                    <PathIcon.RenderTransform>
+                                        <RotateTransform Angle="0"/>
+                                    </PathIcon.RenderTransform>
+                                    <PathIcon.Transitions>
+                                        <Transitions>
+                                            <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                        </Transitions>
+                                    </PathIcon.Transitions>
+                                </PathIcon>
+                            </Grid>
+                        </Button>
+                    </Border>
+                    <Border x:Name="panChangelog" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                        <Border.Transitions>
+                            <Transitions>
+                                <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                            </Transitions>
+                        </Border.Transitions>
+                        <StackPanel Margin="15,12,15,12" Spacing="10">
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden" MaxHeight="320" behaviors:SmoothScrollBehavior.ChainAtEdge="True">
+                                <StackPanel x:Name="pnlChangelogEntries" Spacing="10"/>
+                            </ScrollViewer>
+                            <Button x:Name="btnChangelogGithub" Click="BtnChangelogGithub_Click" Content="OPEN ON GITHUB" FontSize="10" FontWeight="SemiBold" Foreground="#63B3ED" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
 
                 <Border Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="15,10">
                     <Grid ColumnDefinitions="Auto, *, Auto">

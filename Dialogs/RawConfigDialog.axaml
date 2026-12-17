@@ -19,26 +19,32 @@
         Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif"
         KeyDown="Dialog_KeyDown">
 
+    <Window.Styles>
+        <Style Selector="TextBox#txtRawConfig /template/ ScrollViewer /template/ ScrollBar#PART_VerticalScrollBar">
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+    </Window.Styles>
+
     <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
         <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
         <Grid RowDefinitions="30,*">
 
             <controls:DialogTitleBar x:Name="titleBar" Grid.Row="0"/>
 
-            <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="11">
+            <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="11,11,0,11">
 
-                <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
+                <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,11,10">
                     <TextBlock x:Name="lblRawHint" FontSize="11" Foreground="#8B949E" TextWrapping="Wrap" LineHeight="17"/>
                 </StackPanel>
 
-                <Border Grid.Row="1" Background="#14161A" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="6" Padding="4">
+                <Border Grid.Row="1" Background="#14161A" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="6,0,0,6" Padding="4,4,0,4">
                     <TextBox x:Name="txtRawConfig" AcceptsReturn="True" TextWrapping="Wrap"
                              FontFamily="Consolas" FontSize="11" Background="Transparent" BorderThickness="0"
                              Foreground="#E2E8F0" Padding="6,4" VerticalContentAlignment="Top"
                              KeyDown="Text_KeyDown"/>
                 </Border>
 
-                <Grid Grid.Row="2" RowDefinitions="Auto,Auto">
+                <Grid Grid.Row="2" RowDefinitions="Auto,Auto" Margin="0,0,11,0">
                     <TextBlock x:Name="lblRawError" Grid.Row="0" FontSize="11" Foreground="#F87171"
                                TextWrapping="Wrap" IsVisible="False"/>
 

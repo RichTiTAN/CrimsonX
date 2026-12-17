@@ -72,6 +72,14 @@ namespace CrimsonX.Pages
             SetText(box, text.Length == 0 ? "" : Label(text));
         }
 
+        public void ShowLabel(string key, string? label)
+        {
+            var box = Box(key);
+            if (box == null) return;
+            using var _ = Suppress();
+            SetText(box, (label ?? "").Trim());
+        }
+
         public void ShowAll(bool force = false)
         {
             foreach (var key in _boxes.Keys)

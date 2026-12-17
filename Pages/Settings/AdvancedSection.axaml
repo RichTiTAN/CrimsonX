@@ -1,0 +1,444 @@
+<!--
+  CrimsonX - source available software.
+  Copyright (C) 2026 RichTiTAN. All rights reserved.
+  Licensed under the PolyForm Strict License 1.0.0.
+  https://polyformproject.org/licenses/strict/1.0.0
+  Licensing: CrimsonVPN.Support@proton.me
+-->
+
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:loc="clr-namespace:CrimsonX.Localization"
+             xmlns:pages="clr-namespace:CrimsonX.Pages"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             x:Class="CrimsonX.Pages.AdvancedSection">
+    <Panel>
+        <StackPanel Spacing="0">
+        <Border x:Name="panSectionAdvancedHeader" Classes="hoverBox" Background="#FF000000" BorderThickness="1" CornerRadius="8" Padding="0">
+            <Grid>
+                <Button x:Name="btnSectionAdvancedToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="SectionToggle_Click" Tag="Advanced">
+                    <Grid ColumnDefinitions="Auto,*,Auto" MinHeight="36">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14" Foreground="#8B949E"/>
+                            <TextBlock x:Name="lblSectionAdvanced" Classes="settingTitle" Foreground="#CBD5E1" Text="ADVANCED SETTINGS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <PathIcon x:Name="icoSectionAdvanced" Grid.Column="2" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                            <PathIcon.Transitions>
+                                <Transitions>
+                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                </Transitions>
+                            </PathIcon.Transitions>
+                        </PathIcon>
+                    </Grid>
+                </Button>
+            </Grid>
+        </Border>
+        <Border x:Name="panSectionAdvanced" IsVisible="False" Background="Transparent" Padding="0,12,0,6" MaxHeight="0" Opacity="0" ClipToBounds="True">
+            <Border.Transitions>
+                <Transitions>
+                    <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Border.Transitions>
+            <StackPanel Spacing="6">
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panDpiBypassToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnDpiBypassToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnDpiBypassToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9L10,17Z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblDpiBypassTitle" Classes="settingTitle" Text="DPI BYPASS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtDpiBypass}"/>
+                                                        </StackPanel>
+                                                        <TextBlock x:Name="lblDpiPresetCaption" Grid.Column="2" Text="BALANCED" FontSize="9" FontWeight="Bold" Foreground="#5A6270" LetterSpacing="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsVisible="False"/>
+                                                        <ToggleSwitch x:Name="togDpiBypass" Grid.Column="3" OnContent="{x:Null}" OffContent="{x:Null}" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="40" Margin="0,0,10,0" IsCheckedChanged="togDpiBypass_IsCheckedChanged" ToolTip.Tip="{x:Static loc:AppStrings.TtDpiBypass}"/>
+                                                        <PathIcon x:Name="icoDpiBypassExpander" Grid.Column="4" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                            <PathIcon.Transitions>
+                                                                <Transitions>
+                                                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                </Transitions>
+                                                            </PathIcon.Transitions>
+                                                        </PathIcon>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+                                            <Border x:Name="panDpiBypass" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15" Spacing="10">
+                                                    <Grid ColumnDefinitions="Auto,*" MinHeight="26">
+                                                        <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0" MinWidth="64">
+                                                            <TextBlock x:Name="lblDpiPresetTitle" Text="PRESET" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <ComboBox Grid.Column="1" x:Name="cmbDpiPreset" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="26" Height="26" Padding="8,5,4,7" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0" ToolTip.Tip="{x:Static loc:AppStrings.TtDpiBypassPreset}" SelectionChanged="cmbDpiPreset_SelectionChanged"/>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panWarpSettingsToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnWarpSettingsToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnWarpSettingsToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblWarpSettings" Classes="settingTitle" Text="WARP SETTINGS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpSettings}"/>
+                                                        </StackPanel>
+                                                        <TextBlock x:Name="lblWarpCaption" Grid.Column="2" Text="MASQUE HTTP/2" FontSize="9" FontWeight="Bold" Foreground="#5A6270" LetterSpacing="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                        <PathIcon x:Name="icoWarpSettingsExpander" Grid.Column="3" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                            <PathIcon.Transitions>
+                                                                <Transitions>
+                                                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                </Transitions>
+                                                            </PathIcon.Transitions>
+                                                        </PathIcon>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+
+                                            <Border x:Name="panWarpSettings" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15" Spacing="10">
+                                                    <Grid ColumnDefinitions="Auto,*" MinHeight="26">
+                                                        <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0" Width="96">
+                                                            <TextBlock x:Name="lblWarpEngine" Text="ENGINE" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpEngine}"/>
+                                                        </Border>
+                                                        <ComboBox x:Name="cmbWarpEngine" Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="26" Height="26" Padding="8,5,4,7" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="cmbWarpEngine_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpEngine}">
+                                                            <ComboBoxItem Content="AETHER" Tag="aether"/>
+                                                            <ComboBoxItem Content="USQUE" Tag="usque"/>
+                                                        </ComboBox>
+                                                    </Grid>
+
+                                                    <Grid ColumnDefinitions="*,10,*" MinHeight="26">
+                                                        <Grid Grid.Column="0" ColumnDefinitions="Auto,*" MinHeight="26">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0" Width="96">
+                                                                <TextBlock x:Name="lblWarpProtocol" Text="PROTOCOL" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpProtocol}"/>
+                                                            </Border>
+                                                            <ComboBox x:Name="cmbWarpProtocol" Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="26" Height="26" Padding="8,5,4,7" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="cmbWarpProtocol_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpProtocol}">
+                                                                <ComboBoxItem Content="MASQUE HTTP/2" Tag="masque-h2"/>
+                                                                <ComboBoxItem Content="MASQUE HTTP/3" Tag="masque-h3"/>
+                                                                <ComboBoxItem Content="WIREGUARD" Tag="wg"/>
+                                                                <ComboBoxItem Content="GOOL" Tag="gool"/>
+                                                                <ComboBoxItem Content="GOOL CLASSIC" Tag="gool-classic"/>
+                                                                <ComboBoxItem Content="MIM" Tag="mim"/>
+                                                            </ComboBox>
+                                                        </Grid>
+                                                        <Grid Grid.Column="2" ColumnDefinitions="Auto,*,Auto" MinHeight="26">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0" Width="96">
+                                                                <TextBlock x:Name="lblWarpSni" Text="CUSTOM SNI" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpSni}"/>
+                                                            </Border>
+                                                            <TextBox x:Name="txtWarpSni" Grid.Column="1" MinWidth="0" MinHeight="26" Height="26" Padding="8,4" FontSize="11" FontFamily="Consolas" VerticalAlignment="Center" VerticalContentAlignment="Center" PlaceholderText="chatgpt.com" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0" LostFocus="txtWarpSni_LostFocus" KeyDown="txtWarpSni_KeyDown" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpSni}"/>
+                                                            <Border Grid.Column="2" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" CornerRadius="0,4,4,0" Width="40" MinHeight="26">
+                                                                <ToggleSwitch x:Name="togWarpSni" Theme="{StaticResource CompactSlotSwitch}" OnContent="{x:Null}" OffContent="{x:Null}" HorizontalAlignment="Center" VerticalAlignment="Center" IsCheckedChanged="togWarpSni_IsCheckedChanged" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpSni}"/>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Grid>
+                                                    <Grid ColumnDefinitions="*,10,*" MinHeight="26">
+                                                        <Grid Grid.Column="0" ColumnDefinitions="Auto,*" MinHeight="26">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0" Width="96">
+                                                                <TextBlock x:Name="lblWarpFamily" Text="IP VERSION" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpFamily}"/>
+                                                            </Border>
+                                                            <ComboBox x:Name="cmbWarpFamily" Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="26" Height="26" Padding="8,5,4,7" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="cmbWarpFamily_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpFamily}">
+                                                                <ComboBoxItem Content="IPv4" Tag="v4"/>
+                                                                <ComboBoxItem Content="IPv6" Tag="v6"/>
+                                                                <ComboBoxItem Content="BOTH (IPv4 + IPv6)" Tag="dual"/>
+                                                            </ComboBox>
+                                                        </Grid>
+                                                        <Grid Grid.Column="2" ColumnDefinitions="Auto,*" MinHeight="26">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0" Width="96">
+                                                                <TextBlock x:Name="lblWarpConnections" Text="CONNECTIONS" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" HorizontalAlignment="Center" TextAlignment="Center" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpConnections}"/>
+                                                            </Border>
+                                                            <ComboBox x:Name="cmbWarpConnections" Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0" MinHeight="26" Height="26" Padding="8,5,4,7" FontSize="11" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="cmbWarpConnections_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0" ToolTip.Tip="{x:Static loc:AppStrings.TtWarpConnections}">
+                                                                <ComboBoxItem Content="1" Tag="1"/>
+                                                                <ComboBoxItem Content="2" Tag="2"/>
+                                                                <ComboBoxItem Content="3" Tag="3"/>
+                                                                <ComboBoxItem Content="4" Tag="4"/>
+                                                                <ComboBoxItem Content="5" Tag="5"/>
+                                                                <ComboBoxItem Content="6" Tag="6"/>
+                                                                <ComboBoxItem Content="7" Tag="7"/>
+                                                                <ComboBoxItem Content="8" Tag="8"/>
+                                                            </ComboBox>
+                                                        </Grid>
+                                                    </Grid>
+
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panProtonSettingsToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnProtonSettingsToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnProtonSettingsToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblProtonSettings" Classes="settingTitle" Text="PROTON EXIT" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtProtonExitSettings}"/>
+                                                        </StackPanel>
+                                                        <TextBlock x:Name="lblProtonCaption" Grid.Column="2" Text="WIREGUARD" FontSize="9" FontWeight="Bold" Foreground="#5A6270" LetterSpacing="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                        <PathIcon x:Name="icoProtonSettingsExpander" Grid.Column="3" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                            <PathIcon.Transitions>
+                                                                <Transitions>
+                                                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                </Transitions>
+                                                            </PathIcon.Transitions>
+                                                        </PathIcon>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+                                            <Border x:Name="panProtonSettings" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15" Spacing="10">
+                                                    <Grid ColumnDefinitions="*,10,*" MinHeight="26">
+                                                        <Button x:Name="btnProtonRefreshGuest" Grid.Column="0" Classes="switchRow" Content="REFRESH GUEST PROFILE" Click="btnProtonRefreshGuest_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtProtonRefreshGuest}"/>
+                                                        <Button x:Name="btnProtonFetch" Grid.Column="2" Classes="switchRow" Content="FETCH LOCATIONS" Click="btnProtonFetch_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtProtonFetch}"/>
+                                                    </Grid>
+                                                    <TextBlock x:Name="lblProtonStatus" Text="Pick AUTO or a country in the exit list. The guest session is created on connect." FontSize="10" Foreground="#8B949E" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panLanToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnLanToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnLanToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblAllowLanSetting" Classes="settingTitle" Text="ALLOW LAN CONNECTIONS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                            <ToggleSwitch x:Name="btnLanTog" IsCheckedChanged="SettingTog_CheckedChanged" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center"/>
+                                                            <PathIcon x:Name="icoLanExpander" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                                <PathIcon.Transitions>
+                                                                    <Transitions>
+                                                                        <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                    </Transitions>
+                                                                </PathIcon.Transitions>
+                                                            </PathIcon>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+                                            <Border x:Name="panLanSettings" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15,3,15,12" Spacing="2">
+                                                    <!-- Authentication toggle row -->
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" MinHeight="30">
+                                                        <TextBlock x:Name="lblLanAuthTitle" Grid.Column="0" Text="AUTHENTICATION" FontSize="10" FontWeight="Bold" Foreground="#8B949E" VerticalAlignment="Center"/>
+                                                        <ToggleSwitch x:Name="togLanAuth" Grid.Column="2" OnContent="{x:Null}" OffContent="{x:Null}" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="40" Margin="0,0,-5,0" IsCheckedChanged="togLanAuth_IsCheckedChanged">
+                                                            <ToggleSwitch.RenderTransform>
+                                                                <ScaleTransform ScaleX="0.78" ScaleY="0.78"/>
+                                                            </ToggleSwitch.RenderTransform>
+                                                        </ToggleSwitch>
+                                                    </Grid>
+                                                    <!-- Username / Password / Save -->
+                                                    <Grid ColumnDefinitions="*,6,*,1,Auto">
+                                                        <TextBox x:Name="txtLanUser" Grid.Column="0" Background="#1A1C20"  BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4,0,0,4" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="8,4,8,4" PlaceholderText="Username"/>
+                                                        <Grid Grid.Column="2">
+                                                            <TextBox x:Name="txtLanPass" Background="#1A1C20"  BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="0" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="8,4,30,4" PlaceholderText="Password" PasswordChar="&#x2022;"/>
+                                                            <Button x:Name="btnLanPassEye" Click="btnLanPassEye_Click" Background="Transparent" BorderThickness="0" Width="26" Height="24" HorizontalAlignment="Right" Margin="0,0,1,0" Padding="0" Cursor="Hand" VerticalContentAlignment="Center" HorizontalContentAlignment="Center">
+                                                                <PathIcon x:Name="icoLanPassEye" Data="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" Width="13" Height="13" Foreground="#718096"/>
+                                                                <Button.Styles>
+                                                                    <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                        <Setter Property="Background" Value="#1AFFFFFF"/>
+                                                                    </Style>
+                                                                </Button.Styles>
+                                                            </Button>
+                                                        </Grid>
+                                                        <Border Grid.Column="3" Background="#2D3748" Width="1"/>
+                                                        <Border Grid.Column="4" Background="#0A0C0F" CornerRadius="0,4,4,0" BorderBrush="#2D3748" BorderThickness="0,1,1,1" Width="52" MinHeight="26">
+                                                            <Button x:Name="btnLanAuthSave" Click="btnLanAuthSave_Click" Content="{x:Static loc:AppStrings.Save}" FontSize="10" FontWeight="Bold"  Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" VerticalContentAlignment="Center" Cursor="Hand" BorderThickness="0" CornerRadius="0,4,4,0" Padding="0">
+                                                                <Button.Styles>
+                                                                    <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                        <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                        <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
+                                                                    </Style>
+                                                                </Button.Styles>
+                                                            </Button>
+                                                        </Border>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Spacing="0">
+                                            <Border x:Name="panLoadBalanceToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="0">
+                                                <Button x:Name="btnLoadBalanceToggle" Classes="optBtn noHoverBg" CornerRadius="8" BorderThickness="0" Background="Transparent" Padding="12,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Click="btnLoadBalanceToggle_Click">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto" MinHeight="36">
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                            <PathIcon Data="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                            <TextBlock x:Name="lblLoadBalanceTitle" Classes="settingTitle" Text="LOAD-BALANCE ADAPTERS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <ToggleSwitch Grid.Column="2" x:Name="togLoadBalance" OnContent="{x:Null}" OffContent="{x:Null}" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="40" Margin="0,0,10,0" IsCheckedChanged="togLoadBalance_IsCheckedChanged"/>
+                                                        <PathIcon x:Name="icoLoadBalanceExpander" Grid.Column="3" Data="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" Width="12" Height="12" Foreground="#8B949E" VerticalAlignment="Center">
+                                                            <PathIcon.Transitions>
+                                                                <Transitions>
+                                                                    <DoubleTransition Property="RotateTransform.Angle" Duration="0:0:0.2" Easing="CubicEaseOut"/>
+                                                                </Transitions>
+                                                            </PathIcon.Transitions>
+                                                        </PathIcon>
+                                                    </Grid>
+                                                </Button>
+                                            </Border>
+
+                                            <Border x:Name="panLoadBalance" Background="#0A0B0E" BorderBrush="#2D3748" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                <Border.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="MaxHeight" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseOut"/>
+                                                    </Transitions>
+                                                </Border.Transitions>
+                                                <StackPanel Margin="15,15,15,15" Spacing="0">
+                                                    <Grid ColumnDefinitions="*,12,*" Margin="0,0,0,10">
+                                                        <Grid x:Name="rowLbAdapter1" ColumnDefinitions="Auto,*" MinHeight="26">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0">
+                                                                <TextBlock x:Name="lblLbAdapter1" Text="ADAPTER 01" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                            <ComboBox Grid.Column="1" x:Name="cmbLbAdapter1" HorizontalAlignment="Stretch" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" PlaceholderText="Select an adapter..." SelectionChanged="cmbLbAdapter_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0"/>
+                                                        </Grid>
+                                                        <Grid x:Name="rowLbAdapter2" Grid.Column="2" ColumnDefinitions="Auto,*" MinHeight="26">
+                                                            <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0">
+                                                                <TextBlock x:Name="lblLbAdapter2" Text="ADAPTER 02" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                            <ComboBox Grid.Column="1" x:Name="cmbLbAdapter2" HorizontalAlignment="Stretch" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" PlaceholderText="Select an adapter..." SelectionChanged="cmbLbAdapter_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0,4,4,0"/>
+                                                        </Grid>
+                                                    </Grid>
+                                                    <Border x:Name="panLbAdapterRow2" MaxHeight="0" Opacity="0" ClipToBounds="True">
+                                                        <Border.Transitions>
+                                                            <Transitions>
+                                                                <DoubleTransition Property="MaxHeight" Duration="0:0:0.25" Easing="CubicEaseOut"/>
+                                                                <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="CubicEaseOut"/>
+                                                            </Transitions>
+                                                        </Border.Transitions>
+                                                        <Grid x:Name="rowLbAdapterRow2" ColumnDefinitions="*,12,*" Margin="0,0,0,10">
+
+                                                            <Grid x:Name="rowLbAdapter3" ColumnDefinitions="Auto,*,Auto" MinHeight="26" IsVisible="False">
+                                                                <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0">
+                                                                    <TextBlock x:Name="lblLbAdapter3" Text="ADAPTER 03" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <ComboBox Grid.Column="1" x:Name="cmbLbAdapter3" HorizontalAlignment="Stretch" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" PlaceholderText="Select an adapter..." SelectionChanged="cmbLbAdapter_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0"/>
+                                                                <Border Grid.Column="2" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" CornerRadius="0,4,4,0" Width="26" MinHeight="26">
+                                                                    <Button x:Name="btnLbRemove3" Tag="3" Content="&#x2715;" Click="btnLbAdapterRemove_Click" FontSize="10" Foreground="#A0AEC0" Background="Transparent" BorderThickness="0" MinWidth="0" MinHeight="0" Width="24" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Stretch" Cursor="Hand"/>
+                                                                </Border>
+                                                            </Grid>
+                                                            <Grid Grid.Column="2" x:Name="rowLbAdapter4" ColumnDefinitions="Auto,*,Auto" MinHeight="26" IsVisible="False" Opacity="0">
+                                                                <Grid.Transitions>
+                                                                    <Transitions>
+                                                                        <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="CubicEaseOut"/>
+                                                                    </Transitions>
+                                                                </Grid.Transitions>
+                                                                <Border Grid.Column="0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1,1,0,1" CornerRadius="4,0,0,4" Padding="10,0">
+                                                                    <TextBlock x:Name="lblLbAdapter4" Text="ADAPTER 04" FontSize="9" FontWeight="Bold" LetterSpacing="1" Foreground="#A0AEC0" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <ComboBox Grid.Column="1" x:Name="cmbLbAdapter4" HorizontalAlignment="Stretch" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" PlaceholderText="Select an adapter..." SelectionChanged="cmbLbAdapter_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="0"/>
+                                                                <Border Grid.Column="2" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="0,1,1,1" CornerRadius="0,4,4,0" Width="26" MinHeight="26">
+                                                                    <Button x:Name="btnLbRemove4" Tag="4" Content="&#x2715;" Click="btnLbAdapterRemove_Click" FontSize="10" Foreground="#A0AEC0" Background="Transparent" BorderThickness="0" MinWidth="0" MinHeight="0" Width="24" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Stretch" Cursor="Hand"/>
+                                                                </Border>
+                                                            </Grid>
+                                                        </Grid>
+                                                    </Border>
+
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,10">
+                                                        <Button x:Name="btnLbAddAdapter" Content="+ ADD ADAPTER" Click="btnLbAdapterAdd_Click" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4" Padding="9,5" MinWidth="0" MinHeight="0" HorizontalAlignment="Left" Cursor="Hand">
+                                                            <Button.Styles>
+                                                                <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                    <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                    <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
+                                                                </Style>
+                                                            </Button.Styles>
+                                                        </Button>
+                                                        <Button x:Name="btnLbScanAdapters" Content="SCAN ADAPTERS" Click="btnLbScanAdapters_Click" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4" Padding="9,5" MinWidth="0" MinHeight="0" HorizontalAlignment="Left" Cursor="Hand">
+                                                            <Button.Styles>
+                                                                <Style Selector="Button:pointerover /template/ ContentPresenter">
+                                                                    <Setter Property="Background" Value="#2AFFFFFF"/>
+                                                                    <Setter Property="TextBlock.Foreground" Value="#FFFFFF"/>
+                                                                </Style>
+                                                            </Button.Styles>
+                                                        </Button>
+                                                    </StackPanel>
+                                                    <Border Height="1" Background="#2D3748" Margin="0,2,0,12"/>
+                                                    <Grid x:Name="rowLbPolicy" ColumnDefinitions="Auto,*" MinHeight="26">
+                                                        <TextBlock x:Name="lblLbPolicyTitle" Text="ADAPTER BALANCING POLICY" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" Foreground="#8B949E" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                                        <ComboBox Grid.Column="1" x:Name="cmbLbPolicy" Width="133" HorizontalAlignment="Right" MinHeight="26" Height="26" FontSize="11" VerticalContentAlignment="Center" SelectionChanged="cmbLbPolicy_SelectionChanged" Background="#1A1C20" Foreground="#E2E8F0" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4"/>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    <Border Margin="0" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                        <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36">
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <PathIcon Data="M4 15h16v-2H4v2zm0 4h16v-2H4v2zm0-8h16V9H4v2zm0-6v2h16V5H4z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                <TextBlock x:Name="lblLbPolicy" Classes="settingTitle" Text="LOAD-BALANCE" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtLbPolicy}"/>
+                                            </StackPanel>
+                                            <Button x:Name="btnLbPolicy" Grid.Column="2" Classes="optBtn" Click="BtnLbPolicy_Click" Background="#0A0C0F" Foreground="#E2E8F0" BorderBrush="#3A3F44" BorderThickness="1" CornerRadius="4" Width="113" MinHeight="26" Height="26" Padding="8,0" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand">
+                                                <Grid ColumnDefinitions="*, Auto">
+                                                    <TextBlock x:Name="lblCurrentLbPolicy" Grid.Column="0" Text="ROUND ROBIN" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                                    <PathIcon Grid.Column="1" Data="M7 10l5 5 5-5z" Width="10" Height="10" Foreground="#8B949E" VerticalAlignment="Center" Margin="3,0,0,0" HorizontalAlignment="Right"/>
+                                                </Grid>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                        <Grid ColumnDefinitions="*, *" RowDefinitions="Auto">
+                                        <StackPanel Spacing="0" Grid.Row="0" Grid.Column="0" Margin="0,0,3,0">
+                                            <Border x:Name="panUdpCapableToggle" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36" Background="Transparent">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblUdpCapableTitle" Classes="settingTitle" Text="UDP CAPABLE NODES" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <ToggleSwitch x:Name="togUdpCapable" Grid.Column="2" IsCheckedChanged="SettingTog_CheckedChanged" OnContent="{x:Null}" OffContent="{x:Null}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Spacing="0" Grid.Row="0" Grid.Column="1" Margin="3,0,0,0">
+                                            <Border x:Name="panDummyXrayConfig" Classes="hoverBox" Background="#CC0A0C0F" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                                <Grid ColumnDefinitions="Auto, *, Auto" MinHeight="36" Background="Transparent">
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                        <PathIcon Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 1.07V11H3.07C3.56 6.2 7.2 2.56 11 2.07zM13 2.07c3.8.49 7.44 4.13 7.93 8.93H13V2.07zM3.07 13H11v7.93C6.2 20.44 3.56 16.8 3.07 13zm9.93 7.93V13h7.93c-.49 4.8-4.13 8.44-7.93 8.93z" Width="14" Height="14" Foreground="#8B949E"/>
+                                                        <TextBlock x:Name="lblDummyXrayTitle" Classes="settingTitle" Text="DUMMY XRAY CONFIG" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" VerticalAlignment="Center" ToolTip.Tip="{x:Static loc:AppStrings.TtDummyXrayConfig}"/>
+                                                    </StackPanel>
+                                                    <Button x:Name="btnDummyXrayConnect" Grid.Column="2" Width="86" FontSize="10" FontWeight="Bold" Foreground="#A0AEC0" Background="#0A0C0F" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4" Height="24" MinHeight="0" Padding="0" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Cursor="Hand" Click="BtnDummyXrayConnect_Click" ToolTip.Tip="{x:Static loc:AppStrings.TtDummyXrayConfig}">
+                                                        <TextBlock x:Name="lblDummyXrayConnect" Text="{x:Static loc:AppStrings.StatusConnect}" FontSize="10" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"/>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+                                        </Grid>
+            </StackPanel>
+        </Border>
+        </StackPanel>
+                    <Popup x:Name="LbPolicyPopup" IsLightDismissEnabled="False">
+                        <Border Classes="popupContent" Background="#F2101116" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="4" Width="113" Padding="2">
+                            <StackPanel>
+                                <Button x:Name="btnLbLeastLoad" Classes="countryControl" Tag="leastload" Click="LbPolicyOption_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" Padding="8,6" Cursor="Hand" CornerRadius="4" ToolTip.Tip="{x:Static loc:AppStrings.TtLbLeastLoad}">
+                                    <TextBlock Text="LEAST LOAD" VerticalAlignment="Center" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                                </Button>
+                                <Button x:Name="btnLbRoundRobin" Classes="countryControl" Tag="roundrobin" Click="LbPolicyOption_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" Padding="8,6" Cursor="Hand" CornerRadius="4" ToolTip.Tip="{x:Static loc:AppStrings.TtLbRoundRobin}">
+                                    <TextBlock Text="ROUND ROBIN" VerticalAlignment="Center" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                                </Button>
+                                <Button x:Name="btnLbLeastPing" Classes="countryControl" Tag="leastping" Click="LbPolicyOption_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" Padding="8,6" Cursor="Hand" CornerRadius="4" ToolTip.Tip="{x:Static loc:AppStrings.TtLbLeastPing}">
+                                    <TextBlock Text="LEAST PING" VerticalAlignment="Center" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                                </Button>
+                                <Button x:Name="btnLbRandom" Classes="countryControl" Tag="random" Click="LbPolicyOption_Click" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" Padding="8,6" Cursor="Hand" CornerRadius="4" ToolTip.Tip="{x:Static loc:AppStrings.TtLbRandom}">
+                                    <TextBlock Text="RANDOM" VerticalAlignment="Center" Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+    </Panel>
+</UserControl>
+

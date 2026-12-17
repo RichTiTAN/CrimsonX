@@ -32,7 +32,7 @@ Unlike standard clients, CrimsonX features a **dynamic pipeline** that constantl
 -  **Apps & Games Routing:** A dedicated hub to manage TCP/UDP routing, adapter binding, and region matching for specific applications and games.
 -  **LAN Sharing:** Share your VPN connection over the local network, with optional Username/Password authentication.
 -  **DNS Control:** Built-in support for secure DNS-over-HTTPS (DoH) and customizable System DNS that only apply during connection. Name resolution follows the traffic path - proxied apps resolve through the node, direct/bypassed apps resolve directly, so a dead node cannot take down DNS for the traffic that was never proxied.
--  **Client-side DPI bypass and Obfuscation:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (LIGHT, BALANCED, STRONG) in **Settings → CONNECTION**, and an Obfuscation option in "CUSTOM CONFIGS" in Settings for UDP OpenVPN UDP and Wireguard.
+-  **Client-side DPI bypass and Obfuscation:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (LIGHT, BALANCED, STRONG) in **Settings → ADVANCED SETTINGS**, and an Obfuscation option in "CUSTOM CONFIGS" in Settings for UDP OpenVPN UDP and Wireguard.
 -  **WARP:** Built-in support to use WARP as your entry node using the aether core. this helps with bypassing restrictions.
 
 
@@ -80,7 +80,27 @@ Then open `Services/AppSecrets.cs`, fill in your own worker URLs plus a freshly 
 dotnet build CrimsonX.slnx
 ```
 
-The proxy engines (`Data\xray`, `Data\sing_box`, `Data\awg`, `Data\aether`, `Data\ipsec`) are not part of the repository: the release package ships prebuilt binaries. Without them the app starts, but it cannot tunnel. The engine build scripts and the test suite are not part of this repository.
+The proxy engines (`Data\xray`, `Data\sing_box`, `Data\awg`, `Data\aether`, `Data\usque`, `Data\ipsec`) are not part of the repository: the release package ships prebuilt binaries. Without them the app starts, but it cannot tunnel. The engine build scripts and the test suite are not part of this repository.
+
+### Bundled engine binaries
+
+| Engine | File | Where it comes from |
+| --- | --- | --- |
+| Xray-core | `Data\xray\xray.exe` | original executable from the official [XTLS/Xray-core](https://github.com/XTLS/Xray-core/releases) release (v26.11.9), unmodified |
+| sing-box | `Data\sing_box\sing-box.exe` | original executable from the official [SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases) release (v1.14.4), unmodified |
+| Aether | `Data\aether\aether.exe` | original executable from the official [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether/releases) release (v2.5.0), unmodified |
+| amnezia-box | `Data\awg\amnezia-box.exe` | CrimsonX build from our fork of [amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box): [RichTiTAN/amnezia-box](https://github.com/RichTiTAN/amnezia-box) |
+| usque-headless | `Data\usque\usque-headless.exe` | CrimsonX build from our fork of [GeorgeXie2333/usque-app](https://github.com/GeorgeXie2333/usque-app): [RichTiTAN/usque-headless](https://github.com/RichTiTAN/usque-headless) |
+| crimsonipsec | `Data\ipsec\crimsonipsec.exe` | CrimsonX build from our fork of [n0madic/go-ipsec](https://github.com/n0madic/go-ipsec): [RichTiTAN/crimsonipsec](https://github.com/RichTiTAN/crimsonipsec) |
+
+Xray-core, sing-box and Aether are the upstream projects' own executables, downloaded directly from their GitHub releases and shipped as-is. amnezia-box, usque-headless and crimsonipsec have CrimsonX code changes; their source is published in the forks above, and each fork's README lists the changes against upstream and how to build it, so the shipped binary can be diffed and checked against its source.
+
+You can replace any of these files under `Data\` with your own executables, but some features may not work:
+
+- **xray** - DPI bypass writes `streamSettings.finalmask`, so an older Xray build without it will refuse the config or lose the bypass.
+- **sing-box** - DPI bypass uses the TLS `fragment` and `record_fragment` fields, and Apps & Games region gating reads the bundled `rule_sets`; a different stock build may not accept them.
+- **aether** - must be v2.5.0 or newer: the WARP engine and DPI bypass pass `--opener`, `--fragment`, `--masque-sni` and `AETHER_MASQUE_MTU`, and GOOL passes `--nat64`. Older Aether builds reject those flags.
+- **amnezia-box**, **usque-headless**, **crimsonipsec** - these are CrimsonX builds with app-specific flags and patches (AmneziaWG support, the headless MASQUE engine, the IKEv2 sidecar); stock upstream binaries do not provide them.
 
 At runtime the stores in `Data\cache\*.bin` are encrypted with a 32-byte key that is generated on first use, wrapped with Windows DPAPI for the current Windows user, and kept in `Data\cache\data.key`. The key in `AppSecrets.cs` is only used to read stores written by older builds and as the fallback when DPAPI is unavailable, so an upgrade keeps your settings and saved credentials.  
 
@@ -117,7 +137,7 @@ The same configs can also be used per app in the **Apps & Games** tab (custom pr
 
 The **CUSTOM CONFIGS** section also carries a **PER-CONFIG ADAPTER** switch. With it on, each of the two boxes gets its own adapter picker and each config leaves through the adapter it was given.
 
-The panel's third switch, **OBFUSCATION**, sends a burst of decoy datagrams before every OpenVPN / WireGuard handshake so the tunnel never opens with a recognisable first packet (UDP only, TCP configs are left alone; the server drops the decoys). Like its two neighbours it is staged and waits for **SUBMIT**.
+The panel's third switch, **OBFUSCATION**, sends a burst of decoy datagrams before every OpenVPN / WireGuard handshake - six random packets, a STUN Binding Request and a WebRTC ICE connectivity check - so the tunnel never opens with a recognisable first packet (UDP only, TCP configs are left alone; the server drops the decoys). Like its two neighbours it is staged and waits for **SUBMIT**.
 
 **AmneziaWG** configs (`.conf` or a sing-box `awg` endpoint JSON, with `Jc`/`Jmin`/`Jmax`, `S1`-`S4`, `H1`-`H4`, `I1`-`I5`, `Hpk`, `Cpa`, the AWG 3 timings and `RandomTrailers`/`DisableCookies`) run on a second engine, `Data\awg\amnezia-box.exe` - Amnezia's sing-box fork - while every other config keeps using the bundled sing-box. They work in the custom config boxes and in the Apps & Games rules, and they are refused as an exit node. A `DNS =` line in an AmneziaWG config is honoured inside that tunnel (names it resolves go to the config's resolver, through the tunnel); plain WireGuard and OpenVPN configs still leave DNS to CrimsonX.
 
@@ -159,8 +179,9 @@ xray: https://github.com/xtls/xray-core
 Sing_Box: https://github.com/SagerNet/sing-box  
 Avalonia: https://github.com/avaloniaui  
 Aether: https://github.com/CluvexStudio/Aether  
-go-ipsec: https://github.com/n0madic/go-ipsec  
-awg: https://github.com/amnezia-vpn/amnezia-box
+go-ipsec: https://github.com/n0madic/go-ipsec (crimsonipsec fork: https://github.com/RichTiTAN/crimsonipsec)  
+usque: https://github.com/GeorgeXie2333/usque-app (usque-headless fork: https://github.com/RichTiTAN/usque-headless)  
+awg: https://github.com/amnezia-vpn/amnezia-box (fork: https://github.com/RichTiTAN/amnezia-box)
 
 __Donations:__ 
 - If you want to support the project or me you can do so by sending your desired amount to one of these wallet addresses:

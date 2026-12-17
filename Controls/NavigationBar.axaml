@@ -33,19 +33,9 @@
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="{TemplateBinding CornerRadius}"/>
                         
-                        <Border x:Name="ThemeAnimatedBackground" Opacity="0" ClipToBounds="True" CornerRadius="{TemplateBinding CornerRadius}">
-                            <Border.Transitions>
-                                <Transitions>
-                                    <DoubleTransition Property="Opacity" Duration="0:0:0.3"/>
-                                </Transitions>
-                            </Border.Transitions>
-                            <Panel>
-                                <Rectangle Fill="{DynamicResource ThemeCurrentBrush}"/>
-                                <Rectangle Classes="activeThemeGradient" Margin="-75" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Fill="{DynamicResource ThemeCurrentBrush}">
-                                    <Rectangle.RenderTransform><RotateTransform Angle="0"/></Rectangle.RenderTransform>
-                                </Rectangle>
-                            </Panel>
-                        </Border>
+                        <Border x:Name="ThemeAnimatedBackground" IsVisible="False" IsHitTestVisible="False"
+                                Background="{DynamicResource ThemeCurrentHighlightBrush}"
+                                CornerRadius="{TemplateBinding CornerRadius}"/>
 
                         <ContentPresenter x:Name="PART_ContentPresenter"
                                           Content="{TemplateBinding Content}"
@@ -69,19 +59,80 @@
         <!-- Checked State -->
         <Style Selector="RadioButton.navBtn:checked /template/ Border#BackgroundBorder">
             <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="RadioButton.navBtn:checked /template/ Border#ThemeAnimatedBackground">
+            <Setter Property="IsVisible" Value="True"/>
         </Style>
         <Style Selector="RadioButton.navBtn:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
-        
-        <!-- Checked State for Themes button -->
-        <Style Selector="RadioButton.themeNavBtn:checked /template/ Border#BackgroundBorder">
-            <Setter Property="Opacity" Value="0"/>
-        </Style>
-        <Style Selector="RadioButton.themeNavBtn:checked /template/ Border#ThemeAnimatedBackground">
-            <Setter Property="Opacity" Value="0.8"/>
+        <Style Selector="ToggleButton.navBtn">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#909090"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="10"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ToolTip.Placement" Value="Right"/>
+            <Setter Property="ToolTip.HorizontalOffset" Value="11"/>
+            <Setter Property="ToolTip.VerticalOffset" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid>
+                        <Border x:Name="BackgroundBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{TemplateBinding CornerRadius}"/>
+
+                        <Border x:Name="ThemeAnimatedBackground" IsVisible="False" IsHitTestVisible="False"
+                                Background="{DynamicResource ThemeCurrentHighlightBrush}"
+                                CornerRadius="{TemplateBinding CornerRadius}"/>
+
+                        <ContentPresenter x:Name="TileContent"
+                                          Content="{TemplateBinding Content}"
+                                          Background="Transparent"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          Margin="{TemplateBinding Padding}"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
         </Style>
 
+        <Style Selector="ToggleButton.navBtn:pointerover /template/ Border#BackgroundBorder">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+        </Style>
+        <Style Selector="ToggleButton.navBtn:pointerover /template/ ContentPresenter#TileContent">
+            <Setter Property="Foreground" Value="#E0E0E0"/>
+        </Style>
+
+        <Style Selector="ToggleButton.navBtn:checked /template/ Border#BackgroundBorder">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ToggleButton.navBtn:checked /template/ Border#ThemeAnimatedBackground">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="ToggleButton.navBtn:checked /template/ ContentPresenter#TileContent">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+
+        <Style Selector="ToggleButton.navBtn.tabActive /template/ Border#BackgroundBorder">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ToggleButton.navBtn.tabActive /template/ Border#ThemeAnimatedBackground">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="ToggleButton.navBtn.tabActive /template/ ContentPresenter#TileContent">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+
+        <!-- Checked State for Themes button -->
         <Style Selector="ToggleButton.railTile">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="#909090"/>
@@ -98,6 +149,10 @@
                     <Grid>
                         <Border x:Name="BackgroundBorder"
                                 Background="{TemplateBinding Background}"
+                                CornerRadius="{TemplateBinding CornerRadius}"/>
+
+                        <Border x:Name="ThemeAnimatedBackground" IsVisible="False" IsHitTestVisible="False"
+                                Background="{DynamicResource ThemeCurrentHighlightBrush}"
                                 CornerRadius="{TemplateBinding CornerRadius}"/>
 
                         <ContentPresenter x:Name="TileContent"
@@ -131,6 +186,10 @@
 
         <Style Selector="ToggleButton.locationsTile:checked /template/ Border#BackgroundBorder">
             <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ToggleButton.locationsTile:checked /template/ Border#ThemeAnimatedBackground">
+            <Setter Property="IsVisible" Value="True"/>
         </Style>
         <Style Selector="ToggleButton.locationsTile:checked /template/ ContentPresenter#TileContent">
             <Setter Property="Foreground" Value="#FFFFFF"/>
@@ -324,10 +383,12 @@
         <Border x:Name="sideRail" Classes="sideRail" VerticalAlignment="Stretch">
         <Grid RowDefinitions="Auto,*,Auto">
 
-            <RadioButton x:Name="btnNavAbout" Grid.Row="0" Classes="navBtn" GroupName="NavGroup" Tag="About" IsCheckedChanged="NavButton_Checked"
-                         Padding="10,6" ToolTip.Tip="CrimsonX">
-                <Image Source="avares://CrimsonX/Assets/CrimsonX.ico" Width="25" Height="25" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-            </RadioButton>
+            <StackPanel Grid.Row="0" Orientation="Vertical" Spacing="6">
+                <RadioButton x:Name="btnNavAbout" Classes="navBtn" GroupName="NavGroup" Tag="About" IsCheckedChanged="NavButton_Checked"
+                             Padding="10,6" ToolTip.Tip="CrimsonX">
+                    <Image Source="avares://CrimsonX/Assets/CrimsonX.ico" Width="25" Height="25" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                </RadioButton>
+            </StackPanel>
 
             <StackPanel x:Name="NavStack" Grid.Row="1" Orientation="Vertical" Spacing="6" VerticalAlignment="Center">
                 <RadioButton x:Name="btnNavHome" Classes="navBtn" GroupName="NavGroup" IsChecked="True" Tag="Home" IsCheckedChanged="NavButton_Checked"
@@ -345,10 +406,10 @@
                              ToolTip.Tip="{x:Static loc:AppStrings.NavSplitTunneling}">
                     <PathIcon Data="M9,3L7.59,4.41L10.17,7H4V9H10.17L7.59,11.59L9,13L14,8L9,3M15,11L13.59,12.41L16.17,15H4V17H16.17L13.59,19.59L15,21L20,16L15,11Z" Width="17" Height="17"/>
                 </RadioButton>
-                <RadioButton x:Name="btnNavThemes" Classes="navBtn themeNavBtn" GroupName="NavGroup" Tag="Themes" IsCheckedChanged="NavButton_Checked"
-                             ToolTip.Tip="{x:Static loc:AppStrings.NavThemes}">
-                    <PathIcon x:Name="themeNavIcon" Data="M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z" Width="17" Height="17"/>
-                </RadioButton>
+                <ToggleButton x:Name="btnNavProfiles" Classes="navBtn" Tag="Profiles" IsCheckedChanged="ProfilesTile_Changed"
+                              ToolTip.Tip="{x:Static loc:AppStrings.NavProfiles}">
+                    <PathIcon Data="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,5A3,3 0 0,1 15,8A3,3 0 0,1 12,11A3,3 0 0,1 9,8A3,3 0 0,1 12,5M12,19.2C9.5,19.2 7.29,17.92 6,16C6.03,14 10,12.9 12,12.9C13.99,12.9 17.97,14 18,16C16.71,17.92 14.5,19.2 12,19.2Z" Width="17" Height="17"/>
+                </ToggleButton>
                 <RadioButton x:Name="btnNavUdp" Classes="navBtn" GroupName="NavGroup" Tag="UdpScanner" IsCheckedChanged="NavButton_Checked"
                              ToolTip.Tip="{x:Static loc:AppStrings.UdpScannerTitle}">
                     <PathIcon Data="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z" Width="17" Height="17"/>
@@ -402,8 +463,8 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="controls:LocationOption">
                                 <Grid>
-                                    <Button Classes="locOption" IsVisible="{Binding IsNotSelected}" Click="LocationOption_Click">
-                                        <Grid ColumnDefinitions="20,6,*" VerticalAlignment="Center">
+                                    <Button Classes="locOption" IsVisible="{Binding IsNotSelected}" HorizontalContentAlignment="Stretch" Click="LocationOption_Click">
+                                        <Grid ColumnDefinitions="20,6,*,Auto" VerticalAlignment="Center">
                                             <Image Grid.Column="0" Source="{Binding FlagImage}" IsVisible="{Binding HasFlag}"
                                                    Width="18" Height="12" Stretch="Uniform" VerticalAlignment="Center"
                                                    RenderOptions.BitmapInterpolationMode="HighQuality"/>
@@ -411,10 +472,13 @@
                                                       Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="2" Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold"
                                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <Image Grid.Column="3" Source="{Binding ProtonImage}" IsVisible="{Binding HasProtonImage}"
+                                                   Width="12" Height="12" Margin="6,0,0,0" Stretch="Uniform" VerticalAlignment="Center"
+                                                   RenderOptions.BitmapInterpolationMode="HighQuality"/>
                                         </Grid>
                                     </Button>
-                                    <Button Classes="locOption selected" IsVisible="{Binding IsSelected}" Click="LocationOption_Click">
-                                        <Grid ColumnDefinitions="20,6,*" VerticalAlignment="Center">
+                                    <Button Classes="locOption selected" IsVisible="{Binding IsSelected}" HorizontalContentAlignment="Stretch" Click="LocationOption_Click">
+                                        <Grid ColumnDefinitions="20,6,*,Auto" VerticalAlignment="Center">
                                             <Image Grid.Column="0" Source="{Binding FlagImage}" IsVisible="{Binding HasFlag}"
                                                    Width="18" Height="12" Stretch="Uniform" VerticalAlignment="Center"
                                                    RenderOptions.BitmapInterpolationMode="HighQuality"/>
@@ -422,6 +486,9 @@
                                                       Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="2" Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold"
                                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <Image Grid.Column="3" Source="{Binding ProtonImage}" IsVisible="{Binding HasProtonImage}"
+                                                   Width="12" Height="12" Margin="6,0,0,0" Stretch="Uniform" VerticalAlignment="Center"
+                                                   RenderOptions.BitmapInterpolationMode="HighQuality"/>
                                         </Grid>
                                     </Button>
                                 </Grid>

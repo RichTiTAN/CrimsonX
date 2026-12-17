@@ -118,47 +118,72 @@ namespace CrimsonX
             }
             var ct = _pipelineCts.Token;
             await Task.Yield();
-            _seenLogs.Clear();
-            _lastEngineChangeUtc = DateTime.UtcNow;
-            _state.IsEngineRunning = true;
-            _state.AbortBoot = false;
-            _state.IsConnected = false;
-            _backgroundSeedSourceIndex = 0;
-            CrimsonX.Services.SimpleLogger.Log(
-                $"[Connect] exit node: source={_cfg.ExitNodeSource}, enabled={_cfg.EnableV2rayChain}, auto={_cfg.ExitNodeAuto}, country={_cfg.ExitNodeCountry}, chain={(_cfg.V2rayChainJson ?? "").Length} chars, custom={(_cfg.ExitNodeCustomJson ?? "").Length} chars");
-            CrimsonX.Services.SimpleLogger.Log($"[Connect] Starting connection sequence in {_cfg.LastXrayMode}...");
-            if (_cfg.EnableLoadBalanceAdapters)
+            using (CrimsonX.Services.UiBusy.Scope("connect pipeline start"))
             {
-                var storedAdapters = XrayConfigWriter.AdapterIps(_cfg.LoadBalanceAdapters);
-                var availableAdapters = XrayConfigWriter.AvailableAdapterIps(_cfg.LoadBalanceAdapters);
-                if (storedAdapters.Count > 0 && availableAdapters.Count == 0)
+                _seenLogs.Clear();
+                _lastEngineChangeUtc = DateTime.UtcNow;
+                _state.IsEngineRunning = true;
+                _state.AbortBoot = false;
+                _state.IsConnected = false;
+                _backgroundSeedSourceIndex = 0;
+                try { await CrimsonX.Services.ConnectionProfileService.RefreshRandomForConnectAsync(_cfg, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+                CrimsonX.Services.SimpleLogger.Log(
+                    $"[Connect] exit node: source={_cfg.ExitNodeSource}, enabled={_cfg.EnableV2rayChain}, auto={_cfg.ExitNodeAuto}, country={_cfg.ExitNodeCountry}, proton={_cfg.ProtonCountry}, chain={(_cfg.V2rayChainJson ?? "").Length} chars, custom={(_cfg.ExitNodeCustomJson ?? "").Length} chars");
+                CrimsonX.Services.SimpleLogger.Log($"[Connect] Starting connection sequence in {_cfg.LastXrayMode}...");
+                Dispatcher.UIThread.Post(() =>
+                {
+                    using var _busy = CrimsonX.Services.UiBusy.Scope("connect ui start");
+                    if (txtConnectBtn != null)
+                    {
+                        txtConnectBtn.Text = CrimsonX.Localization.AppStrings.StatusConnecting;
+                        txtConnectBtn.Foreground = BrWhite;
+                    }
+                    ResetConnectProgressBaseline();
+                    SetConnectButtonProgress(ConnectProgress.Starting);
+                });
+            }
+            if (_cfg.EnableLoadBalanceAdapters
+                || (_cfg.EnableAdapterBinding && !string.IsNullOrWhiteSpace(_cfg.SelectedAdapterIp)))
+            {
+                var adapterChecks = await Task.Run(() =>
+                {
+                    bool warn = false;
+                    int ignored = 0;
+                    bool missing = false;
+                    if (_cfg.EnableLoadBalanceAdapters)
+                    {
+                        var storedAdapters = XrayConfigWriter.AdapterIps(_cfg.LoadBalanceAdapters);
+                        var availableAdapters = XrayConfigWriter.AvailableAdapterIps(_cfg.LoadBalanceAdapters);
+                        if (storedAdapters.Count > 0 && availableAdapters.Count == 0) warn = true;
+                        else if (storedAdapters.Count > availableAdapters.Count)
+                            ignored = storedAdapters.Count - availableAdapters.Count;
+                    }
+                    if (_cfg.EnableAdapterBinding
+                        && !string.IsNullOrWhiteSpace(_cfg.SelectedAdapterIp)
+                        && !XrayConfigWriter.IsAdapterAvailable(_cfg.SelectedAdapterIp))
+                    {
+                        missing = true;
+                    }
+                    return (warn, ignored, missing);
+                }, ct);
+                if (adapterChecks.warn)
                 {
                     Dispatcher.UIThread.Post(() => ShowToast(
                         CrimsonX.Localization.AppStrings.ToastLoadBalanceAdaptersMissing, ToastKind.Error));
                 }
-                else if (storedAdapters.Count > availableAdapters.Count)
+                else if (adapterChecks.ignored > 0)
                 {
                     CrimsonX.Services.SimpleLogger.Log(
-                        $"[Adapter] Ignoring {storedAdapters.Count - availableAdapters.Count} load-balance adapter(s) that are no longer available.");
+                        $"[Adapter] Ignoring {adapterChecks.ignored} load-balance adapter(s) that are no longer available.");
                 }
-            }
-            if (_cfg.EnableAdapterBinding
-                && !string.IsNullOrWhiteSpace(_cfg.SelectedAdapterIp)
-                && !XrayConfigWriter.IsAdapterAvailable(_cfg.SelectedAdapterIp))
-            {
-                Dispatcher.UIThread.Post(() => ShowToast(
-                    CrimsonX.Localization.AppStrings.ToastAdapterNoLongerAvail, ToastKind.Error));
-            }
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (txtConnectBtn != null)
+                if (adapterChecks.missing)
                 {
-                    txtConnectBtn.Text = CrimsonX.Localization.AppStrings.StatusConnecting;
-                    txtConnectBtn.Foreground = BrWhite;
+                    Dispatcher.UIThread.Post(() => ShowToast(
+                        CrimsonX.Localization.AppStrings.ToastAdapterNoLongerAvail, ToastKind.Error));
                 }
-                ResetConnectProgressBaseline();
-                SetConnectButtonProgress(ConnectProgress.Starting);
-            });
+            }
             await UpdateLanIpAsync();
             await CrimsonX.Services.SystemDnsService.ApplyAsync(_cfg);
             Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.Preparing));
@@ -187,14 +212,27 @@ namespace CrimsonX
                 }
             }
             ProxyService.SetSystemProxy(false);
-            TryDeleteFile(GetAppPath(@"Data\Xray\access.log"));
+            await Task.Run(() => TryDeleteFile(GetAppPath(@"Data\Xray\access.log")), ct);
             bool customConfigApplied = false;
+            int customAutoSlot = 0;
             List<string> customTopConfigs = new List<string>();
             var customWarpNodes = new List<WarpEndpoint?>();
             var customTunnels = new List<(int Slot, CrimsonX.Services.TunnelParseResult Tunnel)>();
             _customOutboundJsons.Clear();
             if (_cfg.EnableCustomConfigs)
             {
+                if (CrimsonX.Services.CustomConfigSelection.AutoActive(_cfg))
+                {
+                    customAutoSlot = CrimsonX.Services.CustomConfigSelection.AutoSlot(_cfg);
+                }
+                else if (CrimsonX.Services.CustomConfigSelection.AutoOrphan(_cfg))
+                {
+                    CrimsonX.Services.SimpleLogger.Log("[Connect] AUTO custom config has no config paired with it; connecting normally.");
+                    Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.CustomAutoNeedsConfig, ToastKind.Error));
+                }
+                string profileMiddleDoc = "";
+                CrimsonX.Services.TunnelParseResult? profileMiddleTunnel = null;
+                bool protonChain = CrimsonX.Services.ConnectionProfileService.IsProtonEntryChain(_cfg);
                 void ApplyCustomSlot(int slot, string? raw)
                 {
                     if (!CrimsonX.Services.CustomConfigSelection.IsSlotActive(_cfg, slot)) return;
@@ -210,12 +248,18 @@ namespace CrimsonX
                             return;
                         }
                         customTunnels.Add((slot, tunnel));
+                        if (protonChain && slot == 1) profileMiddleTunnel = tunnel;
                         return;
                     }
                     if (CrimsonX.Services.ConfigConverter.TryXrayChain(raw, out var chainHops, out string chainLabel, out _) && chainHops.Count > 1)
                     {
                         string chainDoc = CrimsonX.Services.ConfigConverter.BuildXrayChain(chainHops);
                         chainDoc = CrimsonX.Services.XrayConfigWriter.ApplySendThrough(chainDoc, slotAdapterIp);
+                        if (protonChain && slot == 1)
+                        {
+                            profileMiddleDoc = chainDoc;
+                            return;
+                        }
                         customTopConfigs.Add(chainDoc);
                         customWarpNodes.Add(warp?.ForSlot(slot));
                         _customOutboundJsons.Add(chainDoc);
@@ -225,6 +269,11 @@ namespace CrimsonX
                     if (CrimsonX.Services.ConfigConverter.TryXrayOutbound(raw, out string xrayDoc, out string configLabel, out _))
                     {
                         xrayDoc = CrimsonX.Services.XrayConfigWriter.ApplySendThrough(xrayDoc, slotAdapterIp);
+                        if (protonChain && slot == 1)
+                        {
+                            profileMiddleDoc = xrayDoc;
+                            return;
+                        }
                         customTopConfigs.Add(xrayDoc);
                         customWarpNodes.Add(warp?.ForSlot(slot));
                         _customOutboundJsons.Add(xrayDoc);
@@ -235,8 +284,11 @@ namespace CrimsonX
                     CrimsonX.Services.SimpleLogger.Log($"[Connect] Custom config could not be read: \"{preview.Replace("\r", " ").Replace("\n", " ")}\"");
                     Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastConfigUnreadable, ToastKind.Error));
                 }
-                ApplyCustomSlot(1, _cfg.CustomConfig1);
-                ApplyCustomSlot(2, _cfg.CustomConfig2);
+                await Task.Run(() =>
+                {
+                    if (customAutoSlot != 1) ApplyCustomSlot(1, _cfg.CustomConfig1);
+                    if (customAutoSlot != 2) ApplyCustomSlot(2, _cfg.CustomConfig2);
+                }, ct);
                 if (customTunnels.Count > 0)
                 {
                     Dispatcher.UIThread.Post(() => SetConnectButtonProgress(40));
@@ -277,13 +329,56 @@ namespace CrimsonX
                                 WarpEndpoint = warp?.ForSlot(item.Slot)
                             });
                         }
+                        bool tunnelChained = protonChain && profileMiddleTunnel != null
+                            && readyTunnels.Any(r => r.Slot == 1) && readyTunnels.Any(r => r.Slot == 2);
+                        if (protonChain && profileMiddleTunnel != null && profileMiddleTunnel.RequiresIpsec)
+                            CrimsonX.Services.SimpleLogger.Log("[Profiles] The IKEv2 middle node cannot be dialed through the Proton entry tunnel; it is dialed on its own.");
+                        CrimsonX.Services.TunnelTarget? entryTarget = null;
+                        CrimsonX.Services.TunnelTarget? middleTarget = null;
+                        if (tunnelChained)
+                        {
+                            for (int i = 0; i < readyTunnels.Count; i++)
+                            {
+                                if (readyTunnels[i].Slot == 2) entryTarget = targets[i];
+                                else if (readyTunnels[i].Slot == 1) middleTarget = targets[i];
+                            }
+                            if (entryTarget == null || middleTarget == null) tunnelChained = false;
+                        }
                         string tunnelError = "";
-                        bool tunnelStarted = await Task.Run(() => CrimsonX.Services.TunnelEngine.EnsureTargetsStarted(
-                            _cfg, CrimsonX.Services.TunnelEngine.GroupCustom, targets, "", "", ct, out tunnelError), ct);
+                        async Task<bool> StartTunnelBatchAsync()
+                        {
+                            if (!tunnelChained)
+                            {
+                                return await Task.Run(() => CrimsonX.Services.TunnelEngine.EnsureTargetsStarted(
+                                    _cfg, CrimsonX.Services.TunnelEngine.GroupCustom, targets, "", "", ct, out tunnelError), ct);
+                            }
+                            entryTarget!.Port = 0;
+                            middleTarget!.WarpEndpoint = null;
+                            bool entryStarted = await Task.Run(() => CrimsonX.Services.TunnelEngine.EnsureTargetsStarted(
+                                _cfg, CrimsonX.Services.TunnelEngine.GroupCustom,
+                                new List<CrimsonX.Services.TunnelTarget> { entryTarget }, "", "", ct, out tunnelError), ct);
+                            if (!entryStarted) return false;
+                            int entryPort = CrimsonX.Services.TunnelEngine.PortForId(
+                                CrimsonX.Services.TunnelEngine.GroupCustom, entryTarget.Id) ?? entryTarget.Port;
+                            if (entryPort <= 0)
+                            {
+                                tunnelError = "The Proton entry tunnel did not report a socks port.";
+                                return false;
+                            }
+                            middleTarget.WarpEndpoint = new WarpEndpoint { Tag = "cx-profile-entry", SocksPort = entryPort };
+                            bool started = await Task.Run(() => CrimsonX.Services.TunnelEngine.EnsureTargetsStarted(
+                                _cfg, CrimsonX.Services.TunnelEngine.GroupCustom, targets, "", "", ct, out tunnelError), ct);
+                            if (started)
+                                CrimsonX.Services.SimpleLogger.Log(
+                                    $"[Profiles] The custom middle tunnel is dialed through the Proton entry tunnel on 127.0.0.1:{entryPort}.");
+                            return started;
+                        }
+                        bool tunnelStarted = await StartTunnelBatchAsync();
                         void AttachStartedTunnels()
                         {
                             foreach (var item in readyTunnels)
                             {
+                                if (tunnelChained && item.Slot == 2) continue;
                                 string tunnelKey = CrimsonX.Services.TunnelConfigParser.KeyOf(item.Tunnel.Raw, item.AdapterName);
                                 int? port = CrimsonX.Services.TunnelEngine.PortForId(CrimsonX.Services.TunnelEngine.GroupCustom,
                                     CustomSlotId(item.Slot, tunnelKey));
@@ -292,6 +387,18 @@ namespace CrimsonX
                                     CrimsonX.Services.SimpleLogger.Log($"[Connect] Tunnel '{item.Tunnel.Label}' has no socks port in the engine; it cannot be added to the xray config.");
                                     Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastTunnelNoPort, ToastKind.Error));
                                     continue;
+                                }
+                                if (protonChain && item.Slot == 2 && profileMiddleDoc.Length > 0)
+                                {
+                                    string chained = CrimsonX.Services.ConnectionProfileService.BuildTunnelEntryChain(profileMiddleDoc, port.Value);
+                                    if (chained.Length > 0)
+                                    {
+                                        customTopConfigs.Add(chained);
+                                        customWarpNodes.Add(null);
+                                        _customOutboundJsons.Add(chained);
+                                        CrimsonX.Services.SimpleLogger.Log($"[Profiles] The custom middle node is dialed through the Proton entry tunnel on 127.0.0.1:{port.Value}.");
+                                        continue;
+                                    }
                                 }
                                 string socksJson = CrimsonX.Services.TunnelEngine.BuildXraySocksOutbound(port.Value)
                                     .ToString(Newtonsoft.Json.Formatting.None);
@@ -306,8 +413,7 @@ namespace CrimsonX
                             Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastStillConnecting));
                             try { await Task.Delay(3000, ct); }
                             catch (OperationCanceledException) { break; }
-                            tunnelStarted = await Task.Run(() => CrimsonX.Services.TunnelEngine.EnsureTargetsStarted(
-                                _cfg, CrimsonX.Services.TunnelEngine.GroupCustom, targets, "", "", ct, out tunnelError), ct);
+                            tunnelStarted = await StartTunnelBatchAsync();
                         }
                         if (tunnelStarted)
                         {
@@ -330,17 +436,42 @@ namespace CrimsonX
                 if (customTopConfigs.Count > 0)
                 {
                     Dispatcher.UIThread.Post(() => SetConnectButtonProgress(50));
-                    if (!_cfg.FetchConfigWhenOneProvided || customTopConfigs.Count >= 2)
+                    if (customAutoSlot == 0)
                     {
                         customConfigApplied = true;
                     }
                     else
                     {
-                        var fastest = await ScrapeFastestConfigAsync(ct);
-                        if (fastest != null) customTopConfigs.Add(fastest);
+                        var fastest = await Task.Run(() => ScrapeFastestConfigAsync(ct), ct);
+                        if (fastest != null)
+                        {
+                            if (customAutoSlot == 1)
+                            {
+                                customTopConfigs.Insert(0, fastest);
+                                customWarpNodes.Insert(0, null);
+                            }
+                            else
+                            {
+                                customTopConfigs.Add(fastest);
+                            }
+                        }
                         customConfigApplied = true;
                     }
                 }
+            }
+            if (!customConfigApplied && CrimsonX.Services.ConnectionProfileService.IsWarpOnly(_cfg)
+                && warp != null && warp.Active && (warp.Default ?? warp.Endpoints.FirstOrDefault()) is { SocksPort: > 0 } warpNode)
+            {
+                string warpDoc = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["outbounds"] = new Newtonsoft.Json.Linq.JArray { CrimsonX.Services.XrayConfigWriter.WarpOutbound(warpNode) }
+                }.ToString(Newtonsoft.Json.Formatting.None);
+                customTopConfigs.Add(warpDoc);
+                customWarpNodes.Add(null);
+                _customOutboundJsons.Add(warpDoc);
+                customConfigApplied = true;
+                CrimsonX.Services.SimpleLogger.Log(
+                    $"[Profiles] WARP only: the node is the WARP socks door on 127.0.0.1:{warpNode.SocksPort}; the config pool is skipped.");
             }
             if (_cfg.EnableAppRules && string.Equals(_cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase))
             {
@@ -356,11 +487,11 @@ namespace CrimsonX
             }
             else
             {
-                CrimsonX.Services.TunnelEngine.Stop(CrimsonX.Services.TunnelEngine.GroupRules);
+                await Task.Run(() => CrimsonX.Services.TunnelEngine.Stop(CrimsonX.Services.TunnelEngine.GroupRules), ct);
             }
-            string engineLayout =
+            string engineLayout = await Task.Run(() =>
                 $"[Tunnel] engines: custom({CrimsonX.Services.TunnelEngine.Describe(CrimsonX.Services.TunnelEngine.GroupCustom)}) " +
-                $"rules({CrimsonX.Services.TunnelEngine.Describe(CrimsonX.Services.TunnelEngine.GroupRules)})";
+                $"rules({CrimsonX.Services.TunnelEngine.Describe(CrimsonX.Services.TunnelEngine.GroupRules)})", ct);
             CrimsonX.Services.SimpleLogger.LogFirst(engineLayout, engineLayout);
             ct.ThrowIfCancellationRequested();
             if (customConfigApplied)
@@ -370,6 +501,7 @@ namespace CrimsonX
                 {
                     throw new Exception("Xray process failed to start.");
                 }
+                await CrimsonX.Services.Proton.ProtonExitSource.EnsureExitAsync(_cfg, ct);
                 bool customChainWanted = CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg);
                 if (_cfg.LastXrayMode == "VPN Mode" || customChainWanted)
                 {
@@ -396,7 +528,7 @@ namespace CrimsonX
                 _state.SessionStartTime = DateTime.Now;
                 CrimsonX.Services.SimpleLogger.Log("[Connect] Connected successfully with Custom Configs.");
                 StartTunnelWatch();
-                StartGeoPing();
+                StartGeoPing(warmUp: true);
                 Dispatcher.UIThread.Post(() => {
                     SetConnectButtonProgress(ConnectProgress.Connected);
                     UpdateLocalPortUI();
@@ -405,13 +537,15 @@ namespace CrimsonX
                 StartSessionClock();
                 StartStatsPolling();
                 SeedCachedConfigsForValidation();
-                CrimsonX.Services.BackgroundTask.Run("connect testing", () => StartBackgroundTestingLoop(ct));
-                CrimsonX.Services.BackgroundTask.Run("connect refresh", () => StartRefreshTimer(ct));
+                CrimsonX.Services.BackgroundTask.Run("connect testing", () => Task.Run(() => StartBackgroundTestingLoop(ct)));
+                CrimsonX.Services.BackgroundTask.Run("connect refresh", () => Task.Run(() => StartRefreshTimer(ct)));
                 return;
             }
             int sourceIndex = -1;
             bool sourcesExhausted = false;
-            var poolSubscriptions = AppSubscriptionStore.PoolSubscriptions();
+            bool workerSourceAnswered = false;
+            bool githubTried = false;
+            var poolSubscriptions = await Task.Run(() => AppSubscriptionStore.PoolEntries(), ct);
             int poolSourceIndex = 0;
             bool currentSourceIsPool = false;
             string currentSourceLabel = "";
@@ -433,7 +567,7 @@ namespace CrimsonX
                 CrimsonX.Services.SimpleLogger.Log(
                     "[Subscriptions] ADD TO THE POOL queued: " +
                     string.Join(", ", poolSubscriptions.Select(s =>
-                        $"'{s.Name}' ({(s.Kind == SubscriptionKind.Local ? "local" : "online")}, {s.Configs.Count})")));
+                        $"'{s.Name}' ({(s.Kind == SubscriptionKind.Local ? "local" : "online")}, {s.ConfigCount})")));
             }
 
             void DropPoolConfig(ConfigTestResult r)
@@ -485,33 +619,37 @@ namespace CrimsonX
             {
                 if (candidates.Count == 0) return (0, 0, 0);
                 Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.SpeedStart));
-                var speeds = await ConfigTester.SpeedBatchAsync(
+                var speeds = await Task.Run(() => ConfigTester.SpeedBatchAsync(
                     candidates.Select(r => r.OutboundJson).ToList(),
                     _cfg,
                     ct,
                     candidates.Select(r => r.FlowTarget).ToList(),
                     done => Dispatcher.UIThread.Post(() =>
-                        SetConnectButtonProgress(ConnectProgress.Speed(done, candidates.Count))));
-                for (int i = 0; i < candidates.Count && i < speeds.Length; i++)
+                        SetConnectButtonProgress(ConnectProgress.Speed(done, candidates.Count)))), ct);
+                var (m, f, d) = await Task.Run(() =>
                 {
-                    ConfigTester.ApplySpeedResult(candidates[i], speeds[i]);
-                }
-                int m = 0, f = 0, d = 0;
-                foreach (var r in candidates)
-                {
-                    if (r.SpeedResponded && r.Speed > 0) { measured.Add(r); m++; }
-                    else if (r.SpeedResponded) { fallback.Add(r); f++; }
-                    else
+                    for (int i = 0; i < candidates.Count && i < speeds.Length; i++)
                     {
-                        d++;
-                        string server = string.IsNullOrWhiteSpace(r.OutboundJson)
-                            ? "unreadable config"
-                            : XrayLinkParser.ExtractServerAddress(r.OutboundJson);
-                        CrimsonX.Services.SimpleLogger.Log(
-                            $"[Connect] Dropped {server} after the final speed test: no payload");
-                        DropPoolConfig(r);
+                        ConfigTester.ApplySpeedResult(candidates[i], speeds[i]);
                     }
-                }
+                    int measuredCount = 0, fallbackCount = 0, droppedCount = 0;
+                    foreach (var r in candidates)
+                    {
+                        if (r.SpeedResponded && r.Speed > 0) { measured.Add(r); measuredCount++; }
+                        else if (r.SpeedResponded) { fallback.Add(r); fallbackCount++; }
+                        else
+                        {
+                            droppedCount++;
+                            string server = string.IsNullOrWhiteSpace(r.OutboundJson)
+                                ? "unreadable config"
+                                : XrayLinkParser.ExtractServerAddress(r.OutboundJson);
+                            CrimsonX.Services.SimpleLogger.Log(
+                                $"[Connect] Dropped {server} after the final speed test: no payload");
+                            DropPoolConfig(r);
+                        }
+                    }
+                    return (measuredCount, fallbackCount, droppedCount);
+                });
                 Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.SpeedComplete));
                 CrimsonX.Services.SimpleLogger.Log(
                     $"[Connect] Speed round ({phase}): {candidates.Count} flowed -> {m} measured, {f} fallback, {d} dropped.");
@@ -525,6 +663,24 @@ namespace CrimsonX
                 {
                     ct.ThrowIfCancellationRequested();
                     var sourceWatch = System.Diagnostics.Stopwatch.StartNew();
+                    if (pending.Count == 0 && !MoreSources() && !githubTried && !workerSourceAnswered)
+                    {
+                        githubTried = true;
+                        currentSourceIsPool = false;
+                        currentSourceLabel = "github backups";
+                        Dispatcher.UIThread.Post(() => SetConnectButtonProgress(ConnectProgress.Discovery));
+                        CrimsonX.Services.SimpleLogger.Log(
+                            "[Connect] Source github backups: every worker source failed, trying the GitHub backup lists.");
+                        var backups = await Task.Run(() => FetchFallbackConfigsAsync(ct), ct);
+                        var backupDistinct = await Task.Run(() => ShuffledDistinctConfigs(backups, seenConfigs), ct);
+                        if (backupDistinct.Count == 0)
+                        {
+                            CrimsonX.Services.SimpleLogger.Log("[Connect] Source github backups done: no candidates.");
+                            sourcesExhausted = true;
+                            break;
+                        }
+                        pending = new Queue<string>(backupDistinct);
+                    }
                     if (pending.Count == 0)
                     {
                         if (!MoreSources()) { sourcesExhausted = true; break; }
@@ -542,7 +698,7 @@ namespace CrimsonX
                                 (poolEntry.Kind == SubscriptionKind.Local
                                     ? "using its stored configs directly, then moving to the cache/worker sources if needed."
                                     : "refreshing it before testing, then moving to the cache/worker sources if needed."));
-                            configs = await FetchSubscriptionPoolConfigsAsync(poolEntry, ct);
+                            configs = await Task.Run(() => FetchSubscriptionPoolConfigsAsync(poolEntry, ct), ct);
                         }
                         else
                         {
@@ -554,26 +710,34 @@ namespace CrimsonX
                                 : $"[Connect] Source {sourceForFetch}: fetching from the worker sources.");
                             if (sourceForFetch == -1)
                             {
-                                configs = CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin"));
-                                configs = configs.Where(c => !CrimsonX.Services.XrayLinkParser.IsGrpcOutbound(c)).ToList();
+                                configs = await Task.Run(() =>
+                                {
+                                    var cached = CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin"));
+                                    return cached.Where(c => !CrimsonX.Services.XrayLinkParser.IsGrpcOutbound(c)).ToList();
+                                }, ct);
                             }
                             else
                             {
-                                try { configs = await FetchConfigsFromWorker(sourceForFetch, ct); }
+                                try { configs = await Task.Run(() => FetchConfigsFromWorker(sourceForFetch, ct), ct); }
                                 catch (OperationCanceledException) { throw; }
                                 catch (Exception ex)
                                 {
                                     CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {sourceForFetch} could not be fetched: {ex.Message}");
                                     configs = null;
                                 }
+                                if (configs != null && configs.Count > 0) workerSourceAnswered = true;
                             }
                         }
                         if (configs != null)
                         {
-                            if (!string.IsNullOrWhiteSpace(_cfg.CustomConfig1) && CrimsonX.Services.XrayLinkParser.TryParseCustomConfig(_cfg.CustomConfig1, out string c1Json))
-                                configs.RemoveAll(c => c == c1Json || c.Contains(c1Json));
-                            if (!string.IsNullOrWhiteSpace(_cfg.CustomConfig2) && CrimsonX.Services.XrayLinkParser.TryParseCustomConfig(_cfg.CustomConfig2, out string c2Json))
-                                configs.RemoveAll(c => c == c2Json || c.Contains(c2Json));
+                            var loadedConfigs = configs;
+                            await Task.Run(() =>
+                            {
+                                if (!string.IsNullOrWhiteSpace(_cfg.CustomConfig1) && CrimsonX.Services.XrayLinkParser.TryParseCustomConfig(_cfg.CustomConfig1, out string c1Json))
+                                    loadedConfigs.RemoveAll(c => c == c1Json || c.Contains(c1Json));
+                                if (!string.IsNullOrWhiteSpace(_cfg.CustomConfig2) && CrimsonX.Services.XrayLinkParser.TryParseCustomConfig(_cfg.CustomConfig2, out string c2Json))
+                                    loadedConfigs.RemoveAll(c => c == c2Json || c.Contains(c2Json));
+                            }, ct);
                         }
                         if (configs == null || configs.Count == 0)
                         {
@@ -583,7 +747,7 @@ namespace CrimsonX
                             if (!MoreSources()) sourcesExhausted = true;
                             continue;
                         }
-                        var distinct = ShuffledDistinctConfigs(configs, seenConfigs);
+                        var distinct = await Task.Run(() => ShuffledDistinctConfigs(configs, seenConfigs), ct);
                         if (distinct.Count == 0)
                         {
                             CrimsonX.Services.SimpleLogger.Log($"[Connect] Source {currentSourceLabel} done: every candidate was already tested.");
@@ -653,7 +817,7 @@ namespace CrimsonX
                         Dispatcher.UIThread.Post(() => SetConnectButtonProgress(progress));
                     }
 
-                    await ConnectProbeBatchRunner.RunAsync(
+                    await Task.Run(() => ConnectProbeBatchRunner.RunAsync(
                         pending,
                         ConfigTester.ProbeBatchSize,
                         (batch, token) =>
@@ -668,7 +832,7 @@ namespace CrimsonX
                                 () => ConfigSelectionPolicy.NeedsMoreFlow(flowPassed.Count));
                         },
                         () => ConfigSelectionPolicy.NeedsMoreFlow(flowPassed.Count),
-                        ct);
+                        ct), ct);
 
                     int overflowFill = FillFlowFromOverflow();
                     flowPassedHere += overflowFill;
@@ -714,7 +878,7 @@ namespace CrimsonX
                     CrimsonX.Services.SimpleLogger.Log(
                         $"[Connect] Flow discovery finished: only {flowPassed.Count} config(s) carried payload - " +
                         $"need {ConfigSelectionPolicy.MinimumConnectedConfigs}. Failing.");
-                    FlushDroppedCache();
+                    await Task.Run(FlushDroppedCache);
                     throw new NoFlowingConfigException(CrimsonX.Localization.AppStrings.ToastNoFlowingConfig);
                 }
 
@@ -744,7 +908,7 @@ namespace CrimsonX
                     CrimsonX.Services.SimpleLogger.Log(
                         $"[Connect] Speed test finished: only {measured.Count} measured + {fallback.Count} fallback - " +
                         $"need {ConfigSelectionPolicy.MinimumConnectedConfigs}. Failing.");
-                    FlushDroppedCache();
+                    await Task.Run(FlushDroppedCache);
                     throw new NoFlowingConfigException(CrimsonX.Localization.AppStrings.ToastNoFlowingConfig);
                 }
             }
@@ -758,7 +922,7 @@ namespace CrimsonX
             {
                 CrimsonX.Services.SimpleLogger.Log(
                     $"[Connect] Only {workingJson.Count} distinct payload-carrying outbound(s) remained - failing.");
-                FlushDroppedCache();
+                await Task.Run(FlushDroppedCache);
                 throw new NoFlowingConfigException(CrimsonX.Localization.AppStrings.ToastNoFlowingConfig);
             }
 
@@ -766,7 +930,7 @@ namespace CrimsonX
             var normalWarpNodes = new List<WarpEndpoint?>();
             if (warp != null && warp.Active && warp.ConfigEndpoints.Count > 0)
             {
-                var verified = await VerifyWarpFinalistsAsync(topConfigs, workingJson, warp, ct);
+                var verified = await Task.Run(() => VerifyWarpFinalistsAsync(topConfigs, workingJson, warp, ct), ct);
                 topConfigs = verified.Configs;
                 normalWarpNodes = verified.Nodes;
             }
@@ -795,13 +959,17 @@ namespace CrimsonX
                 _reservePool.Clear();
                 _reservePool.AddRange(workingJson.Skip(2));
             }
-            FlushDroppedCache();
-            var cleanWorkingJson = workingJson.Where(c => !_customOutboundJsons.Contains(c)).ToList();
-            CrimsonX.Services.ConfigCache.SaveCache(GetAppPath(@"Data\cache\cache.bin"), cleanWorkingJson);
+            await Task.Run(() =>
+            {
+                FlushDroppedCache();
+                var cleanWorkingJson = workingJson.Where(c => !_customOutboundJsons.Contains(c)).ToList();
+                CrimsonX.Services.ConfigCache.SaveCache(GetAppPath(@"Data\cache\cache.bin"), cleanWorkingJson);
+            });
             if (!await Task.Run(() => XrayPipelineManager.StartXray(topConfigs, _cfg, _cfg.XrayDir, normalWarpNodes)))
             {
                 throw new Exception("Xray process failed to start.");
             }
+            await CrimsonX.Services.Proton.ProtonExitSource.EnsureExitAsync(_cfg, ct);
             bool chainWanted = CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg);
             if (_cfg.LastXrayMode == "VPN Mode" || chainWanted)
             {
@@ -828,7 +996,7 @@ namespace CrimsonX
             _state.SessionStartTime = DateTime.Now;
             CrimsonX.Services.SimpleLogger.Log("[Connect] Connected successfully with Dynamic Configs.");
             StartTunnelWatch();
-            StartGeoPing();
+            StartGeoPing(warmUp: true);
             Dispatcher.UIThread.Post(() => {
                 SetConnectButtonProgress(ConnectProgress.Connected);
                 UpdateLocalPortUI();
@@ -836,8 +1004,8 @@ namespace CrimsonX
             });
             StartSessionClock();
             StartStatsPolling();
-            CrimsonX.Services.BackgroundTask.Run("connect testing", () => StartBackgroundTestingLoop(ct));
-            CrimsonX.Services.BackgroundTask.Run("connect refresh", () => StartRefreshTimer(ct));
+            CrimsonX.Services.BackgroundTask.Run("connect testing", () => Task.Run(() => StartBackgroundTestingLoop(ct)));
+            CrimsonX.Services.BackgroundTask.Run("connect refresh", () => Task.Run(() => StartRefreshTimer(ct)));
         }
 
     // ── Worker Config Fetching ──
@@ -852,18 +1020,20 @@ namespace CrimsonX
 
         private async Task<List<string>> FetchSubscriptionPoolConfigsAsync(AppSubscriptionEntry entry, CancellationToken ct)
         {
-            var stored = entry.Configs.Where(IsPoolableSubscriptionConfig).ToList();
             string name = string.IsNullOrWhiteSpace(entry.Name)
                 ? entry.Kind == SubscriptionKind.Local ? "local subscription" : entry.Url
                 : entry.Name;
+            List<string> LoadStored() => AppSubscriptionStore.LoadConfigs(entry.Id).Where(IsPoolableSubscriptionConfig).ToList();
             if (entry.Kind == SubscriptionKind.Local)
             {
+                var stored = LoadStored();
                 SimpleLogger.Log(
                     $"[Subscriptions] '{name}' is local; using {stored.Count} stored config(s) directly (no link refresh).");
                 return stored;
             }
             if (!AppSubscriptionStore.IsHttpUrl(entry.Url))
             {
+                var stored = LoadStored();
                 SimpleLogger.Log($"[Subscriptions] '{name}' has no http(s) link; using {stored.Count} stored config(s).");
                 return stored;
             }
@@ -876,6 +1046,7 @@ namespace CrimsonX
                 var result = await SubscriptionFeed.FetchAsync(entry.Url, refreshCts.Token).ConfigureAwait(false);
                 if (!result.Ok)
                 {
+                    var stored = LoadStored();
                     SimpleLogger.Log($"[Subscriptions] '{name}' refresh failed: {result.Error}. Using {stored.Count} stored config(s).");
                     return stored;
                 }
@@ -886,6 +1057,7 @@ namespace CrimsonX
                 var fresh = result.Configs.Where(IsPoolableSubscriptionConfig).ToList();
                 if (!updated || fresh.Count == 0)
                 {
+                    var stored = LoadStored();
                     SimpleLogger.Log($"[Subscriptions] '{name}' refresh had no usable configs. Using {stored.Count} stored config(s).");
                     return stored;
                 }
@@ -900,11 +1072,13 @@ namespace CrimsonX
             }
             catch (OperationCanceledException)
             {
+                var stored = LoadStored();
                 SimpleLogger.Log($"[Subscriptions] '{name}' refresh timed out (15s). Using {stored.Count} stored config(s).");
                 return stored;
             }
             catch (Exception ex)
             {
+                var stored = LoadStored();
                 SimpleLogger.Log($"[Subscriptions] '{name}' refresh error: {ex.Message}. Using {stored.Count} stored config(s).");
                 return stored;
             }
@@ -950,7 +1124,7 @@ namespace CrimsonX
                 }
             }
 
-            var poolSubscriptions = AppSubscriptionStore.PoolSubscriptions();
+            var poolSubscriptions = AppSubscriptionStore.PoolEntries();
             foreach (var sub in poolSubscriptions)
             {
                 if (passedScraped.Count >= 4) break;
@@ -967,25 +1141,38 @@ namespace CrimsonX
             }
 
             int si = -1;
+            bool workerAnswered = false;
             while (si < WorkerSourceCount && passedScraped.Count < 4)
             {
                 ct.ThrowIfCancellationRequested();
                 var configs = si == -1 ? CrimsonX.Services.ConfigCache.LoadCache(GetAppPath(@"Data\cache\cache.bin")) : await FetchConfigsFromWorker(si, ct);
+                if (si >= 0 && configs != null && configs.Count > 0) workerAnswered = true;
                 await TestScrapeSourceAsync(configs, si == -1 ? "cache" : $"source {si}");
                 si++;
             }
+            if (passedScraped.Count < 4 && si >= WorkerSourceCount && !workerAnswered)
+            {
+                ct.ThrowIfCancellationRequested();
+                var backups = await FetchFallbackConfigsAsync(ct);
+                await TestScrapeSourceAsync(backups, "github backups");
+            }
             if (passedScraped.Count == 0) return null;
             Dispatcher.UIThread.Post(() => SetConnectButtonProgress(60));
-            var customSpeeds = await CrimsonX.Services.ConfigTester.SpeedBatchAsync(
-                passedScraped.Select(r => r.OutboundJson).ToList(),
-                _cfg,
-                ct,
-                verifyFlow: false);
-            for (int i = 0; i < passedScraped.Count && i < customSpeeds.Length; i++)
+            Task<CrimsonX.Services.SpeedStabilityResult[]> SpeedTheScrapedAsync() =>
+                CrimsonX.Services.ConfigTester.SpeedBatchAsync(
+                    passedScraped.Select(r => r.OutboundJson).ToList(),
+                    _cfg,
+                    ct,
+                    verifyFlow: false);
+            var customSpeeds = await Task.Run(SpeedTheScrapedAsync);
+            var fastest = await Task.Run(() =>
             {
-                CrimsonX.Services.ConfigTester.ApplySpeedResult(passedScraped[i], customSpeeds[i]);
-            }
-            var fastest = CrimsonX.Services.ConfigTester.RankForConnection(passedScraped).FirstOrDefault();
+                for (int i = 0; i < passedScraped.Count && i < customSpeeds.Length; i++)
+                {
+                    CrimsonX.Services.ConfigTester.ApplySpeedResult(passedScraped[i], customSpeeds[i]);
+                }
+                return CrimsonX.Services.ConfigTester.RankForConnection(passedScraped).FirstOrDefault();
+            });
             return fastest?.OutboundJson;
         }
 
@@ -1089,8 +1276,7 @@ namespace CrimsonX
                     CrimsonX.Services.SimpleLogger.LogFirst($"fetch-error|{ex.Message}", $"[Fetch] Data worker#{wi}/{index} error: {ex.Message}");
                 }
             }
-            if (CrimsonX.Services.AppSecrets.FallbackConfigUrls.Length == 0) return new List<string>();
-            return await FetchFallbackConfigsAsync(ct);
+            return new List<string>();
         }
 
         private async Task<List<string>> FetchFallbackConfigsAsync(CancellationToken ct)
@@ -1129,6 +1315,8 @@ namespace CrimsonX
             _fallbackConfigs = new List<string>(merged);
             return merged;
         }
+
+        internal Task<List<string>> FetchGithubBackupConfigsAsync(CancellationToken ct) => FetchFallbackConfigsAsync(ct);
 
     // ── Background Testing Loop ──
 
@@ -1250,7 +1438,7 @@ namespace CrimsonX
 
         // ── Exit node (an OpenVPN / WireGuard config chained inside the sing-box instance) ──
 
-        private const int ExitNodeTimeoutSeconds = 50;
+        private const int ExitNodeTimeoutSeconds = 20;
 
         private async Task PrepareExitNodeCredentialsAsync()
         {
@@ -1419,7 +1607,7 @@ namespace CrimsonX
                 _state.IsConnected = true;
                 _state.SessionStartTime = DateTime.Now;
                 StartTunnelWatch();
-                StartGeoPing();
+                StartGeoPing(warmUp: true);
                 Dispatcher.UIThread.Post(() =>
                 {
                     SetConnectButtonProgress(ConnectProgress.Connected);
@@ -1568,7 +1756,7 @@ namespace CrimsonX
                         var activeResults = await Task.WhenAll(activeTasks);
                         var workingActive = activeResults.Where(x => x != null).ToList();
                         int needed = Math.Max(2 - workingActive.Count, 0);
-                        if (!_cfg.FetchConfigWhenOneProvided && _customOutboundJsons.Count > 0)
+                        if (!CrimsonX.Services.CustomConfigSelection.AutoActive(_cfg) && _customOutboundJsons.Count > 0)
                             needed = 0;
                         CrimsonX.Services.SimpleLogger.Log($"[RefreshTimer] Watchdog finished. {workingActive.Count} passed. Replacements needed: {needed}");
                         if (needed > 0)

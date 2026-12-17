@@ -10,7 +10,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace CrimsonX.Services
 {
@@ -29,6 +32,7 @@ namespace CrimsonX.Services
         public bool AddToPool { get; set; }
         public DateTime AddedUtc { get; set; }
         public DateTime FetchedUtc { get; set; }
+        public int ConfigCount { get; set; }
         public List<string> Configs { get; set; } = new();
     }
 
@@ -58,79 +62,191 @@ namespace CrimsonX.Services
 
         internal static string PathOverride = "";
 
+        private sealed class SubscriptionIndex
+        {
+            public int Version { get; set; } = 2;
+            public List<AppSubscriptionEntry> Entries { get; set; } = new();
+        }
+
+        private sealed class SubscriptionPayload
+        {
+            public string Id { get; set; } = "";
+            public List<string> Configs { get; set; } = new();
+        }
+
         private static readonly object _lock = new object();
+
+        private static List<AppSubscriptionEntry>? _cache;
+        private static string _cachePath = "";
+        private static DateTime _cacheStampUtc;
+        private static long _cacheLength = -1;
 
         private static string StorePath()
             => PathOverride.Length > 0 ? PathOverride : SecureJsonStore.PathFor("app_subscriptions.bin");
 
-        public static List<AppSubscriptionEntry> Load()
+        public static List<AppSubscriptionEntry> LoadIndex()
         {
             lock (_lock)
             {
-                return LoadCore();
+                return LoadMetaCore();
             }
         }
 
-        private static List<AppSubscriptionEntry> LoadCore()
+        public static List<AppSubscriptionEntry> Load()
+        {
+            var list = LoadIndex();
+            foreach (var entry in list)
+            {
+                entry.Configs = LoadConfigs(entry.Id);
+                entry.ConfigCount = entry.Configs.Count;
+            }
+            return list;
+        }
+
+        public static List<string> LoadConfigs(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return new List<string>();
+            try
+            {
+                string path = PayloadPath(id);
+                if (!File.Exists(path)) return new List<string>();
+                string? json = ConfigCache.LoadStringUncached(path);
+                if (string.IsNullOrEmpty(json)) return new List<string>();
+                var payload = JsonConvert.DeserializeObject<SubscriptionPayload>(json);
+                return CleanConfigs(payload?.Configs);
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+                return new List<string>();
+            }
+        }
+
+        private static string PayloadDir() => StorePath() + ".d";
+
+        private static string FileKey(string id)
+        {
+            string text = (id ?? "").Trim();
+            bool safe = text.Length > 0 && text.Length <= 64;
+            if (safe)
+            {
+                foreach (char c in text)
+                {
+                    if (char.IsLetterOrDigit(c) || c == '-' || c == '_') continue;
+                    safe = false;
+                    break;
+                }
+            }
+            if (safe) return text;
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        private static string PayloadPath(string id)
+            => Path.Combine(PayloadDir(), FileKey(id) + ".bin");
+
+        private static void SavePayload(string id, IReadOnlyList<string> configs)
+        {
+            try
+            {
+                string path = PayloadPath(id);
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                var payload = new SubscriptionPayload
+                {
+                    Id = id,
+                    Configs = configs is List<string> list ? list : new List<string>(configs ?? Array.Empty<string>())
+                };
+                ConfigCache.SaveStringUncached(path, JsonConvert.SerializeObject(payload));
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+            }
+        }
+
+        private static void DeletePayload(string id)
+        {
+            try
+            {
+                string path = PayloadPath(id);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+            }
+        }
+
+        private static bool CacheCurrent(string path, FileInfo info)
+            => _cache != null
+               && _cachePath == path
+               && info.Exists
+               && info.LastWriteTimeUtc == _cacheStampUtc
+               && info.Length == _cacheLength;
+
+        private static void Remember(string path, List<AppSubscriptionEntry> entries)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                _cache = entries;
+                _cachePath = path;
+                _cacheStampUtc = info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
+                _cacheLength = info.Exists ? info.Length : -1;
+            }
+            catch
+            {
+                _cache = null;
+                _cachePath = "";
+                _cacheLength = -1;
+            }
+        }
+
+        private static void Forget(string path)
+        {
+            if (_cachePath != path) return;
+            _cache = null;
+            _cachePath = "";
+            _cacheStampUtc = default;
+            _cacheLength = -1;
+        }
+
+        private static List<AppSubscriptionEntry> LoadMetaCore()
         {
             try
             {
                 string path = StorePath();
+                if (CacheCurrent(path, new FileInfo(path))) return Clone(_cache!);
+                if (!File.Exists(path))
+                {
+                    Forget(path);
+                    return new List<AppSubscriptionEntry>();
+                }
                 string json = ConfigCache.LoadString(path);
                 if (string.IsNullOrEmpty(json))
                 {
                     BackupUnreadable(path);
+                    Forget(path);
                     return new List<AppSubscriptionEntry>();
                 }
-                var stored = JsonConvert.DeserializeObject<List<AppSubscriptionEntry>>(json) ?? new List<AppSubscriptionEntry>();
-                var entries = new List<AppSubscriptionEntry>();
-                var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                bool changed = false;
-                foreach (var entry in stored)
+                JToken token;
+                try { token = JToken.Parse(json); }
+                catch
                 {
-                    if (entry == null)
-                    {
-                        changed = true;
-                        continue;
-                    }
-                    string id = (entry.Id ?? "").Trim();
-                    if (id.Length == 0 || !usedIds.Add(id))
-                    {
-                        id = Guid.NewGuid().ToString("N");
-                        usedIds.Add(id);
-                        changed = true;
-                    }
-                    string url = (entry.Url ?? "").Trim();
-                    var kind = IsHttpUrl(url) ? SubscriptionKind.Online : SubscriptionKind.Local;
-                    if (kind == SubscriptionKind.Local && url.Length > 0)
-                    {
-                        url = "";
-                        changed = true;
-                    }
-                    if (kind != entry.Kind) changed = true;
-                    var configs = LoadConfigs(entry.Configs);
-                    if (configs.Count != (entry.Configs?.Count ?? 0)) changed = true;
-                    if (!string.Equals(url, entry.Url ?? "", StringComparison.Ordinal)) changed = true;
-                    string name = (entry.Name ?? "").Trim();
-                    if (!string.Equals(name, entry.Name ?? "", StringComparison.Ordinal)) changed = true;
-                    entries.Add(new AppSubscriptionEntry
-                    {
-                        Id = id,
-                        Kind = kind,
-                        Url = url,
-                        Name = name,
-                        AddToPool = entry.AddToPool,
-                        AddedUtc = entry.AddedUtc,
-                        FetchedUtc = entry.FetchedUtc,
-                        Configs = configs
-                    });
-                    if (entries.Count >= MaxSubscriptions)
-                    {
-                        if (entries.Count < stored.Count) changed = true;
-                        break;
-                    }
+                    BackupUnreadable(path);
+                    Forget(path);
+                    return new List<AppSubscriptionEntry>();
                 }
-                if (changed) SaveCore(entries);
+                if (token is JArray array)
+                {
+                    var legacy = array.ToObject<List<AppSubscriptionEntry>>() ?? new List<AppSubscriptionEntry>();
+                    return MigrateLegacy(legacy);
+                }
+                var index = token.ToObject<SubscriptionIndex>() ?? new SubscriptionIndex();
+                var entries = NormalizeMeta(index.Entries, out bool changed);
+                if (changed) SaveIndexCore(entries);
+                else Remember(path, entries);
                 return Clone(entries);
             }
             catch (Exception ex)
@@ -138,6 +254,96 @@ namespace CrimsonX.Services
                 SimpleLogger.Log(ex);
                 return new List<AppSubscriptionEntry>();
             }
+        }
+
+        private static List<AppSubscriptionEntry> NormalizeMeta(IEnumerable<AppSubscriptionEntry> stored, out bool changed)
+        {
+            changed = false;
+            var source = (stored ?? Enumerable.Empty<AppSubscriptionEntry>()).ToList();
+            var entries = new List<AppSubscriptionEntry>();
+            var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in source)
+            {
+                if (entry == null)
+                {
+                    changed = true;
+                    continue;
+                }
+                string id = (entry.Id ?? "").Trim();
+                if (id.Length == 0 || !usedIds.Add(id))
+                {
+                    id = Guid.NewGuid().ToString("N");
+                    usedIds.Add(id);
+                    changed = true;
+                }
+                string url = (entry.Url ?? "").Trim();
+                var kind = IsHttpUrl(url) ? SubscriptionKind.Online : SubscriptionKind.Local;
+                if (kind == SubscriptionKind.Local && url.Length > 0)
+                {
+                    url = "";
+                    changed = true;
+                }
+                if (kind != entry.Kind) changed = true;
+                if (!string.Equals(url, entry.Url ?? "", StringComparison.Ordinal)) changed = true;
+                string name = (entry.Name ?? "").Trim();
+                if (!string.Equals(name, entry.Name ?? "", StringComparison.Ordinal)) changed = true;
+                int count = entry.Configs != null && entry.Configs.Count > 0
+                    ? Math.Min(entry.Configs.Count, MaxConfigsPerSubscription)
+                    : Math.Max(0, entry.ConfigCount);
+                if (count != entry.ConfigCount) changed = true;
+                entries.Add(new AppSubscriptionEntry
+                {
+                    Id = id,
+                    Kind = kind,
+                    Url = url,
+                    Name = name,
+                    AddToPool = entry.AddToPool,
+                    AddedUtc = entry.AddedUtc,
+                    FetchedUtc = entry.FetchedUtc,
+                    ConfigCount = count
+                });
+                if (entries.Count >= MaxSubscriptions)
+                {
+                    if (entries.Count < source.Count) changed = true;
+                    break;
+                }
+            }
+            return entries;
+        }
+
+        private static List<AppSubscriptionEntry> MigrateLegacy(List<AppSubscriptionEntry> stored)
+        {
+            var entries = new List<AppSubscriptionEntry>();
+            var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in stored)
+            {
+                if (entry == null) continue;
+                string id = (entry.Id ?? "").Trim();
+                if (id.Length == 0 || !usedIds.Add(id))
+                {
+                    id = Guid.NewGuid().ToString("N");
+                    usedIds.Add(id);
+                }
+                string url = (entry.Url ?? "").Trim();
+                var kind = IsHttpUrl(url) ? SubscriptionKind.Online : SubscriptionKind.Local;
+                if (kind == SubscriptionKind.Local) url = "";
+                var configs = CleanConfigs(entry.Configs);
+                SavePayload(id, configs);
+                entries.Add(new AppSubscriptionEntry
+                {
+                    Id = id,
+                    Kind = kind,
+                    Url = url,
+                    Name = (entry.Name ?? "").Trim(),
+                    AddToPool = entry.AddToPool,
+                    AddedUtc = entry.AddedUtc,
+                    FetchedUtc = entry.FetchedUtc,
+                    ConfigCount = configs.Count
+                });
+                if (entries.Count >= MaxSubscriptions) break;
+            }
+            SaveIndexCore(entries);
+            return Clone(entries);
         }
 
         public static SubscriptionAddResult Add(
@@ -153,7 +359,7 @@ namespace CrimsonX.Services
             if (kind != SubscriptionKind.Online && kind != SubscriptionKind.Local) kind = SubscriptionKind.Local;
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 if (entries.Any(e => NameEquals(e.Name, trimmedName))) return SubscriptionAddResult.DuplicateName;
                 if (kind == SubscriptionKind.Online
                     && entries.Any(e => e.Kind == SubscriptionKind.Online && SameUrl(e.Url, trimmedUrl)))
@@ -162,6 +368,7 @@ namespace CrimsonX.Services
                 }
                 if (entries.Count >= MaxSubscriptions) return SubscriptionAddResult.Full;
                 id = Guid.NewGuid().ToString("N");
+                SavePayload(id, normalized);
                 entries.Add(new AppSubscriptionEntry
                 {
                     Id = id,
@@ -170,9 +377,9 @@ namespace CrimsonX.Services
                     Name = trimmedName,
                     AddedUtc = DateTime.UtcNow,
                     FetchedUtc = DateTime.UtcNow,
-                    Configs = normalized
+                    ConfigCount = normalized.Count
                 });
-                SaveCore(entries);
+                SaveIndexCore(entries);
                 return SubscriptionAddResult.Added;
             }
         }
@@ -200,7 +407,7 @@ namespace CrimsonX.Services
             }
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 var entry = entries.FirstOrDefault(e => SameId(e.Id, id));
                 if (entry == null) return SubscriptionUpdateResult.NotFound;
                 if (entries.Any(e => !SameId(e.Id, id) && NameEquals(e.Name, trimmedName)))
@@ -216,15 +423,20 @@ namespace CrimsonX.Services
                 bool nameChanged = !string.Equals(trimmedName, entry.Name, StringComparison.Ordinal);
                 bool kindChanged = entry.Kind != newKind;
                 bool urlChanged = kindChanged || !SameUrl(trimmedUrl, entry.Url);
-                bool configsChanged = !SameConfigs(entry.Configs, normalized);
+                var current = LoadConfigs(entry.Id);
+                bool configsChanged = !SameConfigs(current, normalized);
                 if (!nameChanged && !urlChanged && !configsChanged) return SubscriptionUpdateResult.Unchanged;
 
                 entry.Name = trimmedName;
                 entry.Kind = newKind;
                 entry.Url = newKind == SubscriptionKind.Online ? trimmedUrl : "";
-                if (configsChanged) entry.Configs = normalized;
+                if (configsChanged)
+                {
+                    SavePayload(entry.Id, normalized);
+                    entry.ConfigCount = normalized.Count;
+                }
                 if (configsChanged || urlChanged) entry.FetchedUtc = DateTime.UtcNow;
-                SaveCore(entries);
+                SaveIndexCore(entries);
                 changed = true;
                 return SubscriptionUpdateResult.Updated;
             }
@@ -237,21 +449,24 @@ namespace CrimsonX.Services
             if (oldText.Length == 0 || newText.Length == 0) return SubscriptionUpdateResult.Invalid;
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 var entry = entries.FirstOrDefault(e => SameId(e.Id, id));
                 if (entry == null) return SubscriptionUpdateResult.NotFound;
+                var configs = LoadConfigs(entry.Id);
                 string oldKey = ConfigKey(oldText);
-                int index = entry.Configs.FindIndex(config =>
+                int index = configs.FindIndex(config =>
                     string.Equals(config, oldText, StringComparison.Ordinal)
                     || string.Equals(ConfigKey(config), oldKey, StringComparison.Ordinal));
                 if (index < 0) return SubscriptionUpdateResult.NotFound;
-                if (string.Equals(entry.Configs[index], newText, StringComparison.Ordinal))
+                if (string.Equals(configs[index], newText, StringComparison.Ordinal))
                     return SubscriptionUpdateResult.Unchanged;
-                var updated = new List<string>(entry.Configs);
+                var updated = new List<string>(configs);
                 updated[index] = newText;
-                entry.Configs = NormalizeConfigs(updated);
+                var normalized = NormalizeConfigs(updated);
+                SavePayload(entry.Id, normalized);
+                entry.ConfigCount = normalized.Count;
                 entry.FetchedUtc = DateTime.UtcNow;
-                SaveCore(entries);
+                SaveIndexCore(entries);
                 return SubscriptionUpdateResult.Updated;
             }
         }
@@ -263,26 +478,29 @@ namespace CrimsonX.Services
             if (oldText.Length == 0 || newText.Length == 0) return SubscriptionUpdateResult.Invalid;
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 var entry = entries.FirstOrDefault(e => SameId(e.Id, id));
                 if (entry == null) return SubscriptionUpdateResult.NotFound;
+                var configs = LoadConfigs(entry.Id);
                 string oldKey = ConfigKey(oldText);
-                int index = entry.Configs.FindIndex(config =>
+                int index = configs.FindIndex(config =>
                     string.Equals(config, oldText, StringComparison.Ordinal)
                     || string.Equals(ConfigKey(config), oldKey, StringComparison.Ordinal));
                 if (index < 0) return SubscriptionUpdateResult.NotFound;
-                if (string.Equals(entry.Configs[index], newText, StringComparison.Ordinal))
+                if (string.Equals(configs[index], newText, StringComparison.Ordinal))
                     return SubscriptionUpdateResult.Unchanged;
                 string newKey = ConfigKey(newText);
-                for (int i = 0; i < entry.Configs.Count; i++)
+                for (int i = 0; i < configs.Count; i++)
                 {
                     if (i == index) continue;
-                    if (string.Equals(ConfigKey(entry.Configs[i]), newKey, StringComparison.Ordinal))
+                    if (string.Equals(ConfigKey(configs[i]), newKey, StringComparison.Ordinal))
                         return SubscriptionUpdateResult.Invalid;
                 }
-                entry.Configs[index] = newText;
+                configs[index] = newText;
+                SavePayload(entry.Id, configs);
+                entry.ConfigCount = configs.Count;
                 entry.FetchedUtc = DateTime.UtcNow;
-                SaveCore(entries);
+                SaveIndexCore(entries);
                 return SubscriptionUpdateResult.Updated;
             }
         }
@@ -292,10 +510,11 @@ namespace CrimsonX.Services
             if (string.IsNullOrWhiteSpace(id)) return false;
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 int removed = entries.RemoveAll(e => SameId(e.Id, id));
                 if (removed == 0) return false;
-                SaveCore(entries);
+                DeletePayload(id);
+                SaveIndexCore(entries);
                 return true;
             }
         }
@@ -305,7 +524,7 @@ namespace CrimsonX.Services
             if (string.IsNullOrWhiteSpace(id)) return false;
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 int from = entries.FindIndex(e => SameId(e.Id, id));
                 if (from < 0) return false;
                 if (entries.Count <= 1) return true;
@@ -314,7 +533,7 @@ namespace CrimsonX.Services
                 var entry = entries[from];
                 entries.RemoveAt(from);
                 entries.Insert(target, entry);
-                SaveCore(entries);
+                SaveIndexCore(entries);
                 return true;
             }
         }
@@ -324,33 +543,58 @@ namespace CrimsonX.Services
             if (string.IsNullOrWhiteSpace(id)) return false;
             lock (_lock)
             {
-                var entries = LoadCore();
+                var entries = LoadMetaCore();
                 var entry = entries.FirstOrDefault(e => SameId(e.Id, id));
                 if (entry == null) return false;
                 if (entry.AddToPool == addToPool) return true;
                 entry.AddToPool = addToPool;
-                SaveCore(entries);
+                SaveIndexCore(entries);
                 return true;
             }
         }
 
+        public static AppSubscriptionEntry? FindMeta(string id)
+            => LoadIndex().FirstOrDefault(e => SameId(e.Id, id));
+
         public static AppSubscriptionEntry? Find(string id)
-            => Load().FirstOrDefault(e => SameId(e.Id, id));
+        {
+            var entry = FindMeta(id);
+            if (entry == null) return null;
+            entry.Configs = LoadConfigs(entry.Id);
+            entry.ConfigCount = entry.Configs.Count;
+            return entry;
+        }
+
+        public static List<AppSubscriptionEntry> PoolEntries()
+            => LoadIndex().Where(e => e.AddToPool && e.ConfigCount > 0).ToList();
 
         public static List<AppSubscriptionEntry> PoolSubscriptions()
             => Load().Where(e => e.AddToPool && e.Configs.Count > 0).ToList();
+
+        public static void ReleaseCache()
+        {
+            lock (_lock)
+            {
+                string path = _cachePath;
+                _cache = null;
+                _cachePath = "";
+                _cacheStampUtc = default;
+                _cacheLength = -1;
+                if (path.Length > 0) ConfigCache.Forget(path);
+            }
+        }
 
         public static bool NameExists(string name, string excludeId = "")
         {
             string wanted = (name ?? "").Trim();
             if (wanted.Length == 0) return false;
-            return Load().Any(e => !SameId(e.Id, excludeId) && NameEquals(e.Name, wanted));
+            return LoadIndex().Any(e => !SameId(e.Id, excludeId) && NameEquals(e.Name, wanted));
         }
 
         public static bool UrlExists(string url, string excludeId = "")
         {
             if (!IsHttpUrl(url)) return false;
-            return Load().Any(e => e.Kind == SubscriptionKind.Online
+            return LoadIndex().Any(e => e.Kind == SubscriptionKind.Online
                                 && !SameId(e.Id, excludeId)
                                 && SameUrl(e.Url, url));
         }
@@ -374,7 +618,7 @@ namespace CrimsonX.Services
         internal static List<string> NormalizeConfigs(IEnumerable<string> configs)
             => NormalizeConfigs(configs, MaxConfigsPerSubscription);
 
-        private static List<string> LoadConfigs(IEnumerable<string> configs)
+        private static List<string> CleanConfigs(IEnumerable<string> configs)
         {
             var list = new List<string>();
             if (configs == null) return list;
@@ -423,11 +667,18 @@ namespace CrimsonX.Services
             return key.Length > 0 ? key : text;
         }
 
-        private static void SaveCore(List<AppSubscriptionEntry> entries)
+        private static void SaveIndexCore(List<AppSubscriptionEntry> entries)
         {
             try
             {
-                SecureJsonStore.Save(StorePath(), entries);
+                string path = StorePath();
+                foreach (var entry in entries)
+                {
+                    entry.Configs = new List<string>();
+                    if (entry.ConfigCount < 0) entry.ConfigCount = 0;
+                }
+                SecureJsonStore.Save(path, new SubscriptionIndex { Entries = entries });
+                Remember(path, entries);
             }
             catch (Exception ex)
             {
@@ -474,6 +725,7 @@ namespace CrimsonX.Services
                     AddToPool = entry.AddToPool,
                     AddedUtc = entry.AddedUtc,
                     FetchedUtc = entry.FetchedUtc,
+                    ConfigCount = entry.ConfigCount,
                     Configs = new List<string>(entry.Configs ?? new List<string>())
                 });
             }

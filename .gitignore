@@ -1,6 +1,7 @@
 # Build output
 bin/
 obj/
+publish/
 
 # Visual Studio / Rider
 .vs/
@@ -31,3 +32,5 @@ Data/sing_box/sing-box.exe
 Data/sing_box/*.dll
 Data/awg/amnezia-box.exe
 Data/aether/aether.exe
+Data/usque/usque-headless.exe
+Data/usque/*.dll

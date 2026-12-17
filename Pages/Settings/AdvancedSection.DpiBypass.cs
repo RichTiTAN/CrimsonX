@@ -1,4 +1,4 @@
-/*
+﻿/*
  * CrimsonX - source available software.
  * Copyright (C) 2026 RichTiTAN. All rights reserved.
  * Licensed under the PolyForm Strict License 1.0.0.
@@ -17,7 +17,7 @@ using CrimsonX.Services;
 
 namespace CrimsonX.Pages
 {
-    public partial class SettingsPage
+    public partial class AdvancedSection
     {
         internal void SyncDpiBypassFromConfig()
         {
@@ -31,6 +31,7 @@ namespace CrimsonX.Pages
         internal void ApplyDpiBypassLanguage()
         {
             AppStrings.Apply(this.FindControl<TextBlock>("lblDpiBypassTitle"), AppStrings.DpiBypassTitle);
+            AppStrings.Apply(this.FindControl<TextBlock>("lblDpiPresetTitle"), AppStrings.DpiBypassPresetLabel);
             AppStrings.ApplyToolTip(this.FindControl<TextBlock>("lblDpiBypassTitle"), AppStrings.TtDpiBypass);
             AppStrings.ApplyToolTip(this.FindControl<ToggleSwitch>("togDpiBypass"), AppStrings.TtDpiBypass);
             AppStrings.ApplyToolTip(this.FindControl<ComboBox>("cmbDpiPreset"), AppStrings.TtDpiBypassPreset);
@@ -122,3 +123,4 @@ namespace CrimsonX.Pages
         }
     }
 }
+

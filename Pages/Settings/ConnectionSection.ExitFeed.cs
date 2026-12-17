@@ -1,4 +1,4 @@
-/*
+﻿/*
  * CrimsonX - source available software.
  * Copyright (C) 2026 RichTiTAN. All rights reserved.
  * Licensed under the PolyForm Strict License 1.0.0.
@@ -14,6 +14,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using CrimsonX.Models;
 using CrimsonX.Services;
+using CrimsonX.Services.Proton;
 
 namespace CrimsonX.Pages
 {
@@ -21,16 +22,24 @@ namespace CrimsonX.Pages
     {
         public string Code { get; set; } = "";
 
+        public string Source { get; set; } = "PROTON";
+
         public string DisplayName { get; set; } = "";
 
         public IImage? FlagImage { get; set; }
 
         public bool HasFlag => FlagImage != null;
 
+        public IImage? ProtonImage { get; set; }
+
+        public bool HasProtonImage => ProtonImage != null;
+
+        public string Tip { get; set; } = "";
+
         public override string ToString() => DisplayName;
     }
 
-    public partial class SettingsPage
+    public partial class ConnectionSection
     {
         private bool _exitNodeDefaultMode;
         private bool _exitNodeDirty;
@@ -51,21 +60,24 @@ namespace CrimsonX.Pages
                 submit.IsVisible = _exitNodeDirty && _exitNodeExpanded && !_isInitializingSettings;
         }
 
-        internal static List<CountryComboItem> BuildCountryItems(string keepCode = "")
+        internal static List<CountryComboItem> BuildCountryItems(string keepCode = "", string keepSource = "")
         {
-            string keep = (keepCode ?? "").Trim();
-            var allowed = CountryExitFeed.AllowedContinents(MainWindow.Instance?.Config);
+            string keep = (keepCode ?? "").Trim().ToUpperInvariant();
             bool persian = CrimsonX.Localization.AppStrings.IsPersian;
-            return CountryExitFeed.DisplayOrder(
-                    CountryExitFeed.Nodes.Where(node => CountryExitFeed.IsVisible(node, allowed)
-                        || (keep.Length > 0 && string.Equals(node.Code, keep, StringComparison.OrdinalIgnoreCase))),
-                    persian)
-                .Select(node => new CountryComboItem
-                {
-                    Code = node.Code,
-                    DisplayName = CountryExitFeed.DisplayName(node, persian),
-                    FlagImage = CrimsonX.Controls.LocationFlags.For(node.Code),
-                }).ToList();
+            var allowed = CountryExitFeed.AllowedContinents(MainWindow.Instance?.Config);
+            var own = CountryExitFeed.Nodes.Where(node => CountryExitFeed.IsVisible(node, allowed));
+            var protonCodes = CountryExitFeed.FilterCodes(ProtonLocations.Codes, allowed,
+                string.Equals(keepSource, "PROTON", StringComparison.OrdinalIgnoreCase) ? keep : "");
+            var rows = ExitLocationList.Build(own, protonCodes, persian, keep);
+            return rows.Select(row => new CountryComboItem
+            {
+                Code = row.Code,
+                Source = row.Source,
+                DisplayName = row.DisplayName,
+                FlagImage = CrimsonX.Controls.LocationFlags.For(row.Code),
+                ProtonImage = row.IsProton ? CrimsonX.Controls.ProtonMark.Image : null,
+                Tip = row.IsProton ? CrimsonX.Localization.AppStrings.TtProtonExit : "",
+            }).ToList();
         }
 
         internal void RefreshExitNodePane()
@@ -78,9 +90,12 @@ namespace CrimsonX.Pages
             try
             {
                 var tog = this.FindControl<global::Avalonia.Controls.ToggleSwitch>("togXrayExitNode");
-                if (tog != null) tog.IsChecked = cfg.EnableV2rayChain;
+                bool protonOn = string.Equals(cfg.ExitNodeSource, "PROTON", StringComparison.OrdinalIgnoreCase)
+                                && !cfg.ExitNodeAuto;
+                if (tog != null) tog.IsChecked = (cfg.EnableV2rayChain || protonOn) && !cfg.ExitNodeAuto;
+                if (!IsSectionExpanded) return;
                 if (!keepStagedMode)
-                    _exitNodeDefaultMode = string.Equals(cfg.ExitNodeSource, "DEFAULT", StringComparison.OrdinalIgnoreCase);
+                    _exitNodeDefaultMode = !string.Equals(cfg.ExitNodeSource, "CUSTOM", StringComparison.OrdinalIgnoreCase);
                 var btnDefault = this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("btnExitNodeDefault");
                 var btnCustom = this.FindControl<global::Avalonia.Controls.Primitives.ToggleButton>("btnExitNodeCustom");
                 if (btnDefault != null) btnDefault.IsChecked = _exitNodeDefaultMode;
@@ -141,6 +156,20 @@ namespace CrimsonX.Pages
             MarkExitNodeDirty();
         }
 
+        private async Task EnsureProtonLocationsAsync()
+        {
+            var cfg = MainWindow.Instance?.Config;
+            if (cfg == null) return;
+            if (!CountryExitFeed.Loaded)
+            {
+                try { await CountryExitFeed.RefreshAsync(cfg, System.Threading.CancellationToken.None); }
+                catch { }
+            }
+            if (ProtonLocations.Codes.Count == 0)
+                await ProtonLocations.EnsureLoadedAsync(cfg, System.Threading.CancellationToken.None);
+            RefreshExitNodePane();
+        }
+
         private void RefreshCountryComboSelection(AppConfig cfg, bool preserveCurrent = true)
         {
             var combo = this.FindControl<ComboBox>("cbExitNodeCountry");
@@ -150,11 +179,26 @@ namespace CrimsonX.Pages
             try
             {
                 string keep = preserveCurrent ? (combo.SelectedItem as CountryComboItem)?.Code ?? "" : "";
-                if (keep.Length == 0) keep = cfg.ExitNodeCountry;
-                var items = BuildCountryItems(keep);
+                string keepSource = preserveCurrent ? (combo.SelectedItem as CountryComboItem)?.Source ?? "" : "";
+                if (keep.Length == 0)
+                {
+                    if (string.Equals(cfg.ExitNodeSource, "PROTON", StringComparison.OrdinalIgnoreCase))
+                    {
+                        keep = cfg.ProtonCountry;
+                        keepSource = "PROTON";
+                    }
+                    else
+                    {
+                        keep = cfg.ExitNodeCountry;
+                        keepSource = "DEFAULT";
+                    }
+                }
+                var items = BuildCountryItems(keep, keepSource);
                 combo.ItemsSource = items;
-                int index = items.FindIndex(i => string.Equals(i.Code, keep, StringComparison.OrdinalIgnoreCase));
-                if (index < 0 && items.Count > 0) index = 0;
+                int index = items.FindIndex(i => string.Equals(i.Code, keep, StringComparison.OrdinalIgnoreCase)
+                    && (keepSource.Length == 0 || string.Equals(i.Source, keepSource, StringComparison.OrdinalIgnoreCase)));
+                if (index < 0)
+                    index = items.FindIndex(i => string.Equals(i.Code, keep, StringComparison.OrdinalIgnoreCase));
                 combo.SelectedIndex = index;
             }
             finally
@@ -191,9 +235,20 @@ namespace CrimsonX.Pages
             var cfg = window?.Config;
             var combo = this.FindControl<ComboBox>("cbExitNodeCountry");
             if (window == null || cfg == null || combo?.SelectedItem is not CountryComboItem item) return false;
-            var node = CountryExitFeed.NodeFor(item.Code);
-            if (node == null) return false;
-            CountryExitFeed.SelectCountry(cfg, node);
+            if (string.Equals(item.Source, "DEFAULT", StringComparison.OrdinalIgnoreCase))
+            {
+                var node = CountryExitFeed.NodeFor(item.Code);
+                if (node == null) return false;
+                CountryExitFeed.SelectCountry(cfg, node);
+            }
+            else
+            {
+                cfg.ProtonCountry = (item.Code ?? "").Trim().ToUpperInvariant();
+                cfg.ExitNodeSource = "PROTON";
+                cfg.ExitNodeAuto = false;
+                cfg.ExitNodeSuspended = false;
+                cfg.EnableV2rayChain = true;
+            }
             bool wasInit = _isInitializingSettings;
             _isInitializingSettings = true;
             try
@@ -292,3 +347,4 @@ namespace CrimsonX.Pages
         }
     }
 }
+

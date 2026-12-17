@@ -10,17 +10,22 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using CrimsonX.Models;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace CrimsonX.Services
 {
     public sealed class AppCustomConfigEntry
     {
+        public string Key { get; set; } = "";
         public string Raw { get; set; } = "";
         public string Label { get; set; } = "";
         public bool LabelEdited { get; set; }
         public DateTime SavedUtc { get; set; }
+        public string Preview { get; set; } = "";
     }
 
     public enum CustomConfigSaveResult
@@ -35,8 +40,29 @@ namespace CrimsonX.Services
     {
         public const int MaxEntries = 30;
 
+        private sealed class CustomConfigIndex
+        {
+            public int Version { get; set; } = 2;
+            public List<CustomConfigMeta> Entries { get; set; } = new();
+        }
+
+        private sealed class CustomConfigMeta
+        {
+            public string Key { get; set; } = "";
+            public string Label { get; set; } = "";
+            public bool LabelEdited { get; set; }
+            public DateTime SavedUtc { get; set; }
+            public string Preview { get; set; } = "";
+        }
+
+        private sealed class CustomConfigPayload
+        {
+            public string Key { get; set; } = "";
+            public string Raw { get; set; } = "";
+        }
+
         private static readonly object _lock = new object();
-        private static List<AppCustomConfigEntry> _cache;
+        private static List<CustomConfigMeta>? _cache;
         private static DateTime _cacheStampUtc;
         private static long _cacheLength;
 
@@ -52,52 +78,227 @@ namespace CrimsonX.Services
         }
         public static List<AppCustomConfigEntry> Load(AppConfig cfg)
         {
+            var list = LoadIndex(cfg);
+            foreach (var entry in list)
+            {
+                entry.Raw = LoadRawByKey(cfg, entry.Key);
+            }
+            return list;
+        }
+
+        public static List<AppCustomConfigEntry> LoadIndex(AppConfig cfg)
+        {
             lock (_lock)
             {
-                return LoadCore(cfg);
+                return ToEntries(LoadIndexCore(cfg));
             }
         }
 
-        private static List<AppCustomConfigEntry> LoadCore(AppConfig cfg)
+        public static string LoadRawByKey(AppConfig cfg, string key)
+        {
+            string text = (key ?? "").Trim();
+            if (text.Length == 0) return "";
+            try
+            {
+                string path = PayloadPath(text);
+                if (!File.Exists(path)) return "";
+                string? json = ConfigCache.LoadStringUncached(path);
+                if (string.IsNullOrEmpty(json)) return "";
+                var payload = JsonConvert.DeserializeObject<CustomConfigPayload>(json);
+                return (payload?.Raw ?? "").Trim();
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+                return "";
+            }
+        }
+
+        public static void ReleaseCache()
+        {
+            lock (_lock)
+            {
+                string path = StorePath();
+                _cache = null;
+                _cacheStampUtc = default;
+                _cacheLength = 0;
+                ConfigCache.Forget(path);
+            }
+        }
+
+        private static string PayloadDir() => StorePath() + ".d";
+
+        private static string FileKey(string key)
+        {
+            string text = (key ?? "").Trim();
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        private static string PayloadPath(string key)
+            => Path.Combine(PayloadDir(), FileKey(key) + ".bin");
+
+        private static void SavePayload(string key, string raw)
+        {
+            try
+            {
+                string path = PayloadPath(key);
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                var payload = new CustomConfigPayload { Key = key, Raw = (raw ?? "").Trim() };
+                ConfigCache.SaveStringUncached(path, JsonConvert.SerializeObject(payload));
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+            }
+        }
+
+        private static void DeletePayload(string key)
+        {
+            try
+            {
+                string path = PayloadPath(key);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log(ex);
+            }
+        }
+
+        private static string PreviewOf(string raw)
+        {
+            string text = (raw ?? "").Trim();
+            return text.Length > 300 ? text.Substring(0, 300) + "..." : text;
+        }
+
+        private static AppCustomConfigEntry ToEntry(CustomConfigMeta meta)
+            => new AppCustomConfigEntry
+            {
+                Key = meta.Key,
+                Label = meta.Label,
+                LabelEdited = meta.LabelEdited,
+                SavedUtc = meta.SavedUtc,
+                Preview = meta.Preview
+            };
+
+        private static List<AppCustomConfigEntry> ToEntries(List<CustomConfigMeta> metas)
+        {
+            var list = new List<AppCustomConfigEntry>(metas.Count);
+            foreach (var meta in metas) list.Add(ToEntry(meta));
+            return list;
+        }
+
+        private static List<CustomConfigMeta> LoadIndexCore(AppConfig? cfg, bool seed = true)
         {
             var path = StorePath();
             SecureJsonStore.AdoptPlaintextFile(LegacyStorePath(), path);
             if (!File.Exists(path))
             {
                 InvalidateCache();
+                if (!seed) return new List<CustomConfigMeta>();
                 var seeded = SeedFromSettings(cfg);
-                if (seeded.Count > 0) SaveCore(seeded);
-                return seeded;
+                if (seeded.Count == 0) return new List<CustomConfigMeta>();
+                var seededMetas = new List<CustomConfigMeta>(seeded.Count);
+                foreach (var entry in seeded)
+                {
+                    var meta = MetaFromEntry(entry);
+                    if (seededMetas.Any(m => m.Key == meta.Key)) continue;
+                    SavePayload(meta.Key, entry.Raw);
+                    seededMetas.Add(meta);
+                }
+                SaveIndexCore(seededMetas);
+                return CloneMetas(seededMetas);
             }
             try
             {
                 var info = new FileInfo(path);
                 if (_cache != null && info.LastWriteTimeUtc == _cacheStampUtc && info.Length == _cacheLength)
-                    return Clone(_cache);
+                    return CloneMetas(_cache);
                 var json = ConfigCache.LoadString(path);
                 if (string.IsNullOrEmpty(json))
                     throw new InvalidDataException($"The encrypted config pool at {Path.GetFileName(path)} could not be read.");
-                var list = JsonConvert.DeserializeObject<List<AppCustomConfigEntry>>(json) ?? new List<AppCustomConfigEntry>();
-                var loaded = list.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Raw))
-                                 .OrderByDescending(e => e.SavedUtc)
-                                 .ToList();
-                if (NormalizeLabels(loaded))
+                JToken token;
+                try { token = JToken.Parse(json); }
+                catch (JsonException) { throw new InvalidDataException($"The encrypted config pool at {Path.GetFileName(path)} could not be read."); }
+                if (token is JArray)
                 {
-                    SaveCore(loaded);
-                    info = new FileInfo(path);
+                    var legacy = token.ToObject<List<AppCustomConfigEntry>>() ?? new List<AppCustomConfigEntry>();
+                    var list = legacy.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Raw))
+                                     .OrderByDescending(e => e.SavedUtc)
+                                     .ToList();
+                    NormalizeLabels(list);
+                    var metas = new List<CustomConfigMeta>(list.Count);
+                    foreach (var entry in list)
+                    {
+                        string raw = entry.Raw.Trim();
+                        string key = NormalizeKey(raw);
+                        if (metas.Any(m => m.Key == key)) continue;
+                        SavePayload(key, raw);
+                        metas.Add(new CustomConfigMeta
+                        {
+                            Key = key,
+                            Label = entry.Label ?? "",
+                            LabelEdited = entry.LabelEdited,
+                            SavedUtc = entry.SavedUtc,
+                            Preview = PreviewOf(raw)
+                        });
+                    }
+                    SaveIndexCore(metas);
+                    return CloneMetas(metas);
                 }
-                _cache         = loaded;
-                _cacheStampUtc = info.LastWriteTimeUtc;
-                _cacheLength   = info.Length;
-                return Clone(loaded);
+                var index = token.ToObject<CustomConfigIndex>() ?? new CustomConfigIndex();
+                var loaded = NormalizeMeta(index.Entries, out bool changed);
+                if (changed) SaveIndexCore(loaded);
+                else RefreshCache(loaded, path);
+                return CloneMetas(loaded);
             }
             catch (Exception ex)
             {
                 CrimsonX.Services.SimpleLogger.Log(ex);
                 BackupCorruptStore(path);
                 InvalidateCache();
-                return new List<AppCustomConfigEntry>();
+                return new List<CustomConfigMeta>();
             }
+        }
+
+        private static List<CustomConfigMeta> NormalizeMeta(IEnumerable<CustomConfigMeta> stored, out bool changed)
+        {
+            changed = false;
+            var source = (stored ?? Enumerable.Empty<CustomConfigMeta>()).ToList();
+            var list = new List<CustomConfigMeta>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var meta in source)
+            {
+                if (meta == null || string.IsNullOrWhiteSpace(meta.Key))
+                {
+                    changed = true;
+                    continue;
+                }
+                string key = meta.Key.Trim();
+                if (!keys.Add(key))
+                {
+                    changed = true;
+                    continue;
+                }
+                string label = (meta.Label ?? "").Trim();
+                if (!string.Equals(label, meta.Label ?? "", StringComparison.Ordinal)) changed = true;
+                list.Add(new CustomConfigMeta
+                {
+                    Key = key,
+                    Label = label,
+                    LabelEdited = meta.LabelEdited,
+                    SavedUtc = meta.SavedUtc,
+                    Preview = meta.Preview ?? ""
+                });
+                if (list.Count >= MaxEntries)
+                {
+                    if (list.Count < source.Count) changed = true;
+                    break;
+                }
+            }
+            return list;
         }
 
         private static bool NormalizeLabels(List<AppCustomConfigEntry> entries)
@@ -141,23 +342,12 @@ namespace CrimsonX.Services
         {
             lock (_lock)
             {
-                try
+                var list = ToEntries(LoadIndexCore(cfg, seed: false));
+                foreach (var entry in list)
                 {
-                    var path = StorePath();
-                    if (!File.Exists(path)) return new List<AppCustomConfigEntry>();
-                    var info = new FileInfo(path);
-                    if (_cache != null && info.LastWriteTimeUtc == _cacheStampUtc && info.Length == _cacheLength)
-                        return Clone(_cache);
-                    var json = ConfigCache.LoadString(path);
-                    if (string.IsNullOrEmpty(json)) return new List<AppCustomConfigEntry>();
-                    var list = JsonConvert.DeserializeObject<List<AppCustomConfigEntry>>(json) ?? new List<AppCustomConfigEntry>();
-                    return list.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Raw)).ToList();
+                    entry.Raw = LoadRawByKey(cfg, entry.Key);
                 }
-                catch (Exception ex)
-                {
-                    CrimsonX.Services.SimpleLogger.Log(ex);
-                    return new List<AppCustomConfigEntry>();
-                }
+                return list;
             }
         }
 
@@ -165,21 +355,76 @@ namespace CrimsonX.Services
         {
             lock (_lock)
             {
-                SaveCore(entries);
+                var list = entries ?? new List<AppCustomConfigEntry>();
+                var metas = new List<CustomConfigMeta>();
+                foreach (var entry in list.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Raw)).OrderByDescending(e => e.SavedUtc))
+                {
+                    var meta = MetaFromEntry(entry);
+                    if (metas.Any(m => m.Key == meta.Key)) continue;
+                    SavePayload(meta.Key, entry.Raw);
+                    metas.Add(meta);
+                    if (metas.Count >= MaxEntries) break;
+                }
+                SaveIndexCore(metas);
             }
         }
 
-        private static void SaveCore(List<AppCustomConfigEntry> entries)
+        private static CustomConfigMeta MetaFromEntry(AppCustomConfigEntry entry)
+        {
+            string raw = (entry.Raw ?? "").Trim();
+            return new CustomConfigMeta
+            {
+                Key = NormalizeKey(raw),
+                Label = string.IsNullOrWhiteSpace(entry.Label) ? ConfigConverter.LabelFor(raw) : entry.Label,
+                LabelEdited = entry.LabelEdited,
+                SavedUtc = entry.SavedUtc,
+                Preview = PreviewOf(raw)
+            };
+        }
+
+        private static List<CustomConfigMeta> CloneMetas(List<CustomConfigMeta> metas)
+        {
+            var copy = new List<CustomConfigMeta>(metas.Count);
+            foreach (var meta in metas)
+            {
+                copy.Add(new CustomConfigMeta
+                {
+                    Key = meta.Key,
+                    Label = meta.Label,
+                    LabelEdited = meta.LabelEdited,
+                    SavedUtc = meta.SavedUtc,
+                    Preview = meta.Preview
+                });
+            }
+            return copy;
+        }
+
+        private static void SaveIndexCore(List<CustomConfigMeta> metas)
         {
             try
             {
                 var path = StorePath();
-                if (!SecureJsonStore.Save(path, entries)) throw new IOException($"Could not write {Path.GetFileName(path)}");
-                RefreshCache(entries, path);
+                if (!SecureJsonStore.Save(path, new CustomConfigIndex { Entries = metas })) throw new IOException($"Could not write {Path.GetFileName(path)}");
+                RefreshCache(metas, path);
             }
             catch (Exception ex)
             {
                 CrimsonX.Services.SimpleLogger.Log(ex);
+                InvalidateCache();
+            }
+        }
+
+        private static void RefreshCache(List<CustomConfigMeta> metas, string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                _cache = CloneMetas(metas);
+                _cacheStampUtc = info.LastWriteTimeUtc;
+                _cacheLength = info.Length;
+            }
+            catch
+            {
                 InvalidateCache();
             }
         }
@@ -220,25 +465,33 @@ namespace CrimsonX.Services
             CustomConfigSaveResult result;
             lock (_lock)
             {
-                var entries = LoadCore(cfg);
+                var metas = LoadIndexCore(cfg);
                 string key = NormalizeKey(raw);
-                var existing = entries.FirstOrDefault(e => NormalizeKey(e.Raw) == key);
+                var existing = metas.FirstOrDefault(m => m.Key == key);
                 if (existing != null)
                 {
-                    existing.Raw   = raw;
+                    SavePayload(key, raw);
                     if (!existing.LabelEdited) existing.Label = label;
                     existing.SavedUtc = DateTime.UtcNow;
-                    SaveCore(entries.OrderByDescending(e => e.SavedUtc).ToList());
+                    existing.Preview = PreviewOf(raw);
+                    SaveIndexCore(metas.OrderByDescending(m => m.SavedUtc).ToList());
                     result = CustomConfigSaveResult.Updated;
                 }
-                else if (entries.Count >= MaxEntries)
+                else if (metas.Count >= MaxEntries)
                 {
                     result = CustomConfigSaveResult.PoolFull;
                 }
                 else
                 {
-                    entries.Insert(0, new AppCustomConfigEntry { Raw = raw, Label = label, SavedUtc = DateTime.UtcNow });
-                    SaveCore(entries);
+                    SavePayload(key, raw);
+                    metas.Insert(0, new CustomConfigMeta
+                    {
+                        Key = key,
+                        Label = label,
+                        SavedUtc = DateTime.UtcNow,
+                        Preview = PreviewOf(raw)
+                    });
+                    SaveIndexCore(metas);
                     result = CustomConfigSaveResult.Saved;
                 }
             }
@@ -276,25 +529,28 @@ namespace CrimsonX.Services
             if (!IsUsableConfig(newRaw, out reason)) return false;
             lock (_lock)
             {
-                var entries = LoadCore(cfg);
+                var metas = LoadIndexCore(cfg);
                 string oldKey = NormalizeKey(oldRaw.Trim());
-                var existing = entries.FirstOrDefault(e => NormalizeKey(e.Raw) == oldKey);
+                var existing = metas.FirstOrDefault(m => m.Key == oldKey);
                 if (existing == null)
                 {
                     reason = "the saved config was not found";
                     return false;
                 }
                 string newKey = NormalizeKey(newRaw);
-                if (entries.Any(e => !ReferenceEquals(e, existing) && NormalizeKey(e.Raw) == newKey))
+                if (metas.Any(m => !ReferenceEquals(m, existing) && m.Key == newKey))
                 {
                     reason = "another saved config already holds this profile";
                     return false;
                 }
-                existing.Raw = newRaw;
+                if (newKey != oldKey) DeletePayload(oldKey);
+                SavePayload(newKey, newRaw);
+                existing.Key = newKey;
                 existing.Label = LabelAfterEdit(existing.Label, oldRaw, newRaw);
                 if (ConfigConverter.ExplicitLabelFor(newRaw).Length > 0) existing.LabelEdited = true;
                 existing.SavedUtc = DateTime.UtcNow;
-                SaveCore(entries);
+                existing.Preview = PreviewOf(newRaw);
+                SaveIndexCore(metas);
             }
             TunnelCredentialPruner.Sweep(cfg, AppRulesService.Load());
             TunnelHostPruner.Sweep(cfg, AppRulesService.Load(), force: true);
@@ -321,9 +577,9 @@ namespace CrimsonX.Services
             }
             lock (_lock)
             {
-                var entries = LoadCore(cfg);
+                var metas = LoadIndexCore(cfg);
                 string oldKey = NormalizeKey(updatedRaw);
-                var existing = entries.FirstOrDefault(e => NormalizeKey(e.Raw) == oldKey);
+                var existing = metas.FirstOrDefault(m => m.Key == oldKey);
                 if (existing == null)
                 {
                     reason = "the saved config was not found";
@@ -332,15 +588,18 @@ namespace CrimsonX.Services
                 string newRaw = updatedRaw;
                 if (ConfigConverter.TryWithLabel(updatedRaw, name, out string relabelled)) newRaw = relabelled;
                 string newKey = NormalizeKey(newRaw);
-                if (entries.Any(e => !ReferenceEquals(e, existing) && NormalizeKey(e.Raw) == newKey))
+                if (metas.Any(m => !ReferenceEquals(m, existing) && m.Key == newKey))
                 {
                     reason = "another saved config already holds this profile";
                     return false;
                 }
-                existing.Raw = newRaw;
+                if (newKey != oldKey) DeletePayload(oldKey);
+                SavePayload(newKey, newRaw);
+                existing.Key = newKey;
                 existing.Label = name;
                 existing.LabelEdited = true;
-                SaveCore(entries);
+                existing.Preview = PreviewOf(newRaw);
+                SaveIndexCore(metas);
                 updatedRaw = newRaw;
                 return true;
             }
@@ -352,13 +611,23 @@ namespace CrimsonX.Services
         public static int Delete(AppConfig cfg, string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return 0;
+            return DeleteByKey(cfg, NormalizeKey(raw.Trim()));
+        }
+
+        public static int DeleteByKey(AppConfig cfg, string key)
+        {
+            string wanted = (key ?? "").Trim();
+            if (wanted.Length == 0) return 0;
             int removed;
             lock (_lock)
             {
-                var entries = LoadCore(cfg);
-                string key = NormalizeKey(raw.Trim());
-                removed = entries.RemoveAll(e => NormalizeKey(e.Raw) == key);
-                if (removed > 0) SaveCore(entries);
+                var metas = LoadIndexCore(cfg);
+                removed = metas.RemoveAll(m => m.Key == wanted);
+                if (removed > 0)
+                {
+                    DeletePayload(wanted);
+                    SaveIndexCore(metas);
+                }
             }
             if (removed > 0)
             {
@@ -383,9 +652,9 @@ namespace CrimsonX.Services
             string trimmed = raw.Trim();
             try
             {
-                var entries = Load(cfg);
+                var entries = LoadIndex(cfg);
                 string key = NormalizeKey(trimmed);
-                var existing = entries.FirstOrDefault(e => e != null && !string.IsNullOrWhiteSpace(e.Raw) && NormalizeKey(e.Raw) == key);
+                var existing = entries.FirstOrDefault(e => e != null && e.Key == key);
                 if (existing != null && !string.IsNullOrWhiteSpace(existing.Label)) return existing.Label;
             }
             catch (Exception ex)
@@ -402,10 +671,10 @@ namespace CrimsonX.Services
             string trimmed = raw.Trim();
             try
             {
-                var entries = Load(cfg);
+                var entries = LoadIndex(cfg);
                 string key = NormalizeKey(trimmed);
                 var existing = entries.FirstOrDefault(e => e != null && e.LabelEdited
-                    && !string.IsNullOrWhiteSpace(e.Raw) && NormalizeKey(e.Raw) == key);
+                    && e.Key == key);
                 return existing?.Label?.Trim() ?? "";
             }
             catch (Exception ex)
@@ -422,6 +691,7 @@ namespace CrimsonX.Services
             foreach (var entry in entries)
             {
                 string text = entry == null ? "" : (string.IsNullOrWhiteSpace(entry.Label) ? ConfigConverter.LabelFor(entry.Raw ?? "") : entry.Label);
+                if (text.Length == 0 && !string.IsNullOrWhiteSpace(entry?.Preview)) text = entry!.Preview ?? "";
                 if (seen.TryGetValue(text, out int count))
                 {
                     count++;
@@ -437,35 +707,22 @@ namespace CrimsonX.Services
             return items;
         }
 
-        private static List<AppCustomConfigEntry> Clone(List<AppCustomConfigEntry> entries)
+        public static List<string> CustomConfigDisplayOptions(IReadOnlyList<AppCustomConfigEntry> entries, bool includeAuto)
         {
-            var copy = new List<AppCustomConfigEntry>(entries.Count);
-            foreach (var entry in entries)
-            {
-                copy.Add(new AppCustomConfigEntry
-                {
-                    Raw      = entry.Raw,
-                    Label    = entry.Label,
-                    LabelEdited = entry.LabelEdited,
-                    SavedUtc = entry.SavedUtc
-                });
-            }
-            return copy;
+            var items = DisplayOptions(entries);
+            if (includeAuto) items.Insert(1, CrimsonX.Localization.AppStrings.CustomProxyAuto);
+            return items;
         }
 
-        private static void RefreshCache(List<AppCustomConfigEntry> entries, string path)
+        public static (bool None, bool Auto, int EntryIndex) ResolveCustomConfigOption(IReadOnlyList<string>? options, int index)
         {
-            try
-            {
-                var info = new FileInfo(path);
-                _cache         = Clone(entries.OrderByDescending(e => e.SavedUtc).ToList());
-                _cacheStampUtc = info.LastWriteTimeUtc;
-                _cacheLength   = info.Length;
-            }
-            catch
-            {
-                InvalidateCache();
-            }
+            if (options == null || index < 0 || index >= options.Count) return (false, false, -1);
+            if (index == 0) return (true, false, -1);
+            bool autoRow = options.Count > 1
+                && string.Equals((options[1] ?? "").Trim(), CrimsonX.Localization.AppStrings.CustomProxyAuto, StringComparison.Ordinal);
+            if (autoRow && index == 1) return (false, true, -1);
+            int entryIndex = index - (autoRow ? 2 : 1);
+            return (false, false, entryIndex >= 0 ? entryIndex : -1);
         }
 
         private static void InvalidateCache()

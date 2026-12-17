@@ -18,13 +18,42 @@ namespace CrimsonX.Services
         public static bool HasRaw(AppConfig? config, int slot)
             => !string.IsNullOrWhiteSpace(Raw(config, slot));
 
+        public static bool IsAuto(AppConfig? config, int slot)
+            => config != null && (slot == 2 ? config.CustomConfig2Auto : config.CustomConfig1Auto);
+
+        public static int AutoSlot(AppConfig? config)
+            => IsAuto(config, 1) ? 1 : IsAuto(config, 2) ? 2 : 0;
+
+        public static bool SlotFlag(AppConfig? config, int slot)
+            => config != null && (slot == 2 ? config.CustomConfig2Enabled : config.CustomConfig1Enabled);
+
+        public static bool HasEnabledRaw(AppConfig? config, int slot)
+            => HasRaw(config, slot) && SlotFlag(config, slot);
+
+        public static bool HasContent(AppConfig? config, int slot)
+            => HasRaw(config, slot) || IsAuto(config, slot);
+
         public static bool SlotEnabled(AppConfig? config, int slot)
-            => config != null
-               && HasRaw(config, slot)
-               && (slot == 2 ? config.CustomConfig2Enabled : config.CustomConfig1Enabled);
+            => HasContent(config, slot) && SlotFlag(config, slot);
 
         public static bool IsSlotActive(AppConfig? config, int slot)
-            => config != null && config.EnableCustomConfigs && SlotEnabled(config, slot);
+            => config != null && config.EnableCustomConfigs && HasRaw(config, slot) && SlotFlag(config, slot);
+
+        public static bool AutoActive(AppConfig? config)
+        {
+            int auto = AutoSlot(config);
+            if (auto == 0 || config == null) return false;
+            if (!SlotFlag(config, auto)) return false;
+            return HasEnabledRaw(config, auto == 1 ? 2 : 1);
+        }
+
+        public static bool AutoOrphan(AppConfig? config)
+        {
+            int auto = AutoSlot(config);
+            if (auto == 0 || config == null) return false;
+            if (!SlotFlag(config, auto)) return false;
+            return !HasEnabledRaw(config, auto == 1 ? 2 : 1);
+        }
 
         public static int ActiveCount(AppConfig? config)
         {

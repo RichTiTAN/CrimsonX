@@ -101,12 +101,23 @@ namespace CrimsonX.Services
             return keep;
         }
 
-        public static bool IsVisible(CountryNode? node, HashSet<string>? allowed)
+        public static bool IsVisible(string? code, HashSet<string>? allowed)
         {
-            if (allowed == null || node == null) return true;
-            string code = (node.Code ?? "").Trim().ToUpperInvariant();
-            if (!CrimsonX.Localization.CountryContinents.Map.TryGetValue(code, out string? continent)) return true;
+            if (allowed == null) return true;
+            string normalized = (code ?? "").Trim().ToUpperInvariant();
+            if (!CrimsonX.Localization.CountryContinents.Map.TryGetValue(normalized, out string? continent)) return true;
             return allowed.Contains(continent);
+        }
+
+        public static bool IsVisible(CountryNode? node, HashSet<string>? allowed)
+            => allowed == null || node == null || IsVisible(node.Code, allowed);
+
+        public static IEnumerable<string> FilterCodes(IEnumerable<string> codes, HashSet<string>? allowed, string keep = "")
+        {
+            if (allowed == null) return codes;
+            string kept = (keep ?? "").Trim().ToUpperInvariant();
+            return codes.Where(code => IsVisible(code, allowed)
+                || (kept.Length > 0 && string.Equals(code, kept, StringComparison.OrdinalIgnoreCase)));
         }
 
         public static List<CountryNode> Parse(string? content)

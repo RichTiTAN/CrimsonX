@@ -4,6 +4,8 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace CrimsonX.Services
 {
@@ -32,6 +34,8 @@ namespace CrimsonX.Services
         private static readonly TimeSpan LayerCooldown = TimeSpan.FromMinutes(5);
 
         private static readonly int QueryTimeoutMs = 3000;
+
+        private const int PlainStaggerMs = 100;
 
         private static readonly string[] PlainServers =
         {
@@ -74,8 +78,12 @@ namespace CrimsonX.Services
             => ResolveDetailed(host, sourceAddress).Addresses;
 
         internal static Result ResolveDetailed(string host, string sourceAddress)
+            => ResolveDetailed(host, sourceAddress, CancellationToken.None);
+
+        internal static Result ResolveDetailed(string host, string sourceAddress, CancellationToken token)
         {
             if (string.IsNullOrWhiteSpace(host)) return new Result();
+            token.ThrowIfCancellationRequested();
             string name = host.Trim();
             string source = (sourceAddress ?? "").Trim();
             if (IPAddress.TryParse(name, out _))
@@ -101,9 +109,11 @@ namespace CrimsonX.Services
             layers.Add(("system DNS", System));
             foreach (var layer in layers)
             {
+                token.ThrowIfCancellationRequested();
                 if (layer.Run == null) continue;
                 if (IsDead(source, layer.Name)) continue;
                 var answers = PublicAnswers(layer.Run(name, source), ref poisoned);
+                token.ThrowIfCancellationRequested();
                 if (answers.Count == 0)
                 {
                     failed.Add(layer.Name);
@@ -256,40 +266,92 @@ namespace CrimsonX.Services
         }
 
         private static IReadOnlyList<string> PlainDns(string host, string sourceAddress)
+            => ResolvePlainAsync(host, sourceAddress).GetAwaiter().GetResult();
+
+        private static async Task<IReadOnlyList<string>> ResolvePlainAsync(string host, string sourceAddress)
         {
-            foreach (string server in PlainServers)
+            var running = new List<Task<(int Index, IReadOnlyList<string> Found)>>(PlainServers.Length);
+            using var cts = new CancellationTokenSource();
+            int next = 0;
+            Task? delay = null;
+            try
             {
-                var answers = Query(host, server, sourceAddress);
-                if (answers.Count > 0) return answers;
+                while (running.Count > 0 || next < PlainServers.Length)
+                {
+                    if (running.Count == 0)
+                    {
+                        int index = next++;
+                        running.Add(QueryPlainAsync(host, PlainServers[index], sourceAddress, index, cts.Token));
+                        delay = next < PlainServers.Length ? Task.Delay(PlainStaggerMs) : null;
+                        continue;
+                    }
+                    var waits = new List<Task>(running.Count + 1);
+                    waits.AddRange(running);
+                    if (delay != null) waits.Add(delay);
+                    await Task.WhenAny(waits).ConfigureAwait(false);
+                    for (int i = 0; i < running.Count; i++)
+                    {
+                        if (!running[i].IsCompleted) continue;
+                        var completed = running[i];
+                        running.RemoveAt(i);
+                        var result = completed.GetAwaiter().GetResult();
+                        if (result.Found.Count > 0)
+                        {
+                            cts.Cancel();
+                            if (running.Count > 0)
+                            {
+                                try { await Task.WhenAll(running).ConfigureAwait(false); } catch { }
+                            }
+                            return result.Found;
+                        }
+                        i--;
+                    }
+                    if (delay != null && delay.IsCompleted)
+                    {
+                        delay = null;
+                        if (next < PlainServers.Length)
+                        {
+                            int index = next++;
+                            running.Add(QueryPlainAsync(host, PlainServers[index], sourceAddress, index, cts.Token));
+                            delay = next < PlainServers.Length ? Task.Delay(PlainStaggerMs) : null;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                cts.Cancel();
             }
             return Array.Empty<string>();
         }
 
-        private static List<string> Query(string host, string server, string sourceAddress)
+        private static async Task<(int Index, IReadOnlyList<string> Found)> QueryPlainAsync(
+            string host, string server, string sourceAddress, int index, CancellationToken cancel)
         {
-            var result = new List<string>();
-            Socket socket = null;
             try
             {
-                socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                cts.CancelAfter(QueryTimeoutMs);
+                using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 socket.Bind(new IPEndPoint(sourceAddress.Length > 0 ? IPAddress.Parse(sourceAddress) : IPAddress.Any, 0));
-                socket.ReceiveTimeout = QueryTimeoutMs;
-                socket.SendTo(BuildQuery(host), new IPEndPoint(IPAddress.Parse(server), 53));
+                await socket.SendToAsync(BuildQuery(host), SocketFlags.None, new IPEndPoint(IPAddress.Parse(server), 53), cts.Token).ConfigureAwait(false);
                 var buffer = new byte[1500];
                 EndPoint from = new IPEndPoint(IPAddress.Any, 0);
-                int read = socket.ReceiveFrom(buffer, ref from);
-                ParseAnswers(buffer, read, result);
+                var received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, from, cts.Token).ConfigureAwait(false);
+                var result = new List<string>();
+                ParseAnswers(buffer, received.ReceivedBytes, result);
                 SimpleLogger.Log($"[DNS] plain DNS {server} answered {host} with {(result.Count > 0 ? string.Join(", ", result) : "nothing")}");
+                return (index, result);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                return (index, Array.Empty<string>());
             }
             catch (Exception ex)
             {
                 SimpleLogger.Log($"[DNS] plain DNS {server} could not answer for {host}: {ex.Message}");
+                return (index, Array.Empty<string>());
             }
-            finally
-            {
-                try { socket?.Dispose(); } catch { }
-            }
-            return result;
         }
 
         private static byte[] BuildQuery(string host)

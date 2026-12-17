@@ -26,6 +26,8 @@ namespace CrimsonX.Services
 
         public const string DefaultSni = "chatgpt.com";
 
+        public const string UsqueDefaultSni = "chatgpt.com";
+
         public static readonly string[] Families = { "v4", "v6", "dual" };
 
         public const string DefaultFamily = "dual";
@@ -62,11 +64,11 @@ namespace CrimsonX.Services
             return true;
         }
 
-        public static string ResolveSni(AppConfig? config)
+        public static string ResolveSni(AppConfig? config, string? engine = null)
         {
             string custom = (config?.WarpSni ?? "").Trim();
             if (config?.WarpSniCustom == true && IsValidSni(custom)) return custom;
-            return DefaultSni;
+            return WarpEngines.UsesUsque(engine ?? WarpEngines.Resolve(config)) ? UsqueDefaultSni : DefaultSni;
         }
 
         public static string Normalise(string? value)
@@ -77,6 +79,13 @@ namespace CrimsonX.Services
                 if (string.Equals(protocol, text, StringComparison.Ordinal)) return protocol;
             }
             return MasqueH2;
+        }
+
+        public static string ForEngine(string? protocol, string? engine)
+        {
+            string value = Normalise(protocol);
+            if (!WarpEngines.UsesUsque(engine)) return value;
+            return string.Equals(value, MasqueH3, StringComparison.Ordinal) ? MasqueH3 : MasqueH2;
         }
 
         public static List<string> Args(string? value)
@@ -91,6 +100,31 @@ namespace CrimsonX.Services
                 default: return new List<string> { "--masque", "--h2" };
             }
         }
+    }
+
+    public static class WarpEngines
+    {
+        public const string Aether = "aether";
+        public const string Usque = "usque";
+
+        public static readonly string[] All = { Aether, Usque };
+
+        public static string Normalise(string? value)
+        {
+            string text = (value ?? "").Trim().ToLowerInvariant();
+            foreach (string engine in All)
+            {
+                if (string.Equals(engine, text, StringComparison.Ordinal)) return engine;
+            }
+            return Usque;
+        }
+
+        public static string Resolve(AppConfig? config)
+            => config?.WarpEngineChosen == true ? Normalise(config.WarpEngine) : Usque;
+
+        public static bool UsesUsque(string? value) => string.Equals(Normalise(value), Usque, StringComparison.Ordinal);
+
+        public static string Label(string? value) => UsesUsque(value) ? Usque : Aether;
     }
 
     public sealed class WarpEndpoint
@@ -109,11 +143,21 @@ namespace CrimsonX.Services
 
         public string Sni { get; init; } = "";
 
+        public int MasqueConnections { get; init; } = 1;
+
         public string InstanceKey { get; init; } = "default";
 
         public int SocksPort { get; set; }
 
         public int ShimPort { get; set; }
+
+        public int ObfuscationPort { get; set; }
+
+        public bool FragmentTls { get; set; }
+
+        public string AetherOpener { get; set; } = "";
+
+        public string DpiPreset { get; set; } = DpiBypass.Balanced;
 
         public string InstanceDir { get; set; } = "";
 
@@ -134,11 +178,15 @@ namespace CrimsonX.Services
     {
         public bool Active { get; init; }
 
+        public string Engine { get; init; } = WarpEngines.Usque;
+
         public string Protocol { get; init; } = WarpProtocols.MasqueH2;
 
         public string Family { get; init; } = "v4";
 
         public string Sni { get; init; } = WarpProtocols.DefaultSni;
+
+        public int MasqueConnections { get; init; } = 1;
 
         public List<WarpEndpoint> Endpoints { get; } = new();
 
@@ -203,13 +251,15 @@ namespace CrimsonX.Services
             Func<string, bool>? isAvailable = null,
             Func<string, string, AdapterBinding>? resolveAdapter = null)
         {
-            string protocol = WarpProtocols.Normalise(config?.WarpProtocol);
+            string engine = WarpEngines.Resolve(config);
+            string protocol = WarpProtocols.ForEngine(config?.WarpProtocol, engine);
             string family = WarpProtocols.ResolveFamily(config);
-            string sni = WarpProtocols.ResolveSni(config);
+            string sni = WarpProtocols.ResolveSni(config, engine);
+            int connections = Math.Clamp(config?.WarpConnections ?? 1, 1, 8);
             if (config == null || !config.EnableWarp)
-                return new WarpPlan { Active = false, Protocol = protocol, Family = family, Sni = sni };
+                return new WarpPlan { Active = false, Engine = engine, Protocol = protocol, Family = family, Sni = sni, MasqueConnections = connections };
 
-            var plan = new WarpPlan { Active = true, Protocol = protocol, Family = family, Sni = sni };
+            var plan = new WarpPlan { Active = true, Engine = engine, Protocol = protocol, Family = family, Sni = sni, MasqueConnections = connections };
             var check = isAvailable ?? AdapterBindings.IsAddressAvailable;
             var resolve = resolveAdapter ?? AdapterBindings.Resolve;
             var byKey = new Dictionary<string, WarpEndpoint>(StringComparer.OrdinalIgnoreCase);
@@ -222,6 +272,7 @@ namespace CrimsonX.Services
                     Tag = tag,
                     Family = family,
                     Sni = sni,
+                    MasqueConnections = connections,
                     InstanceKey = instanceKey
                 };
                 plan.Endpoints.Add(endpoint);
@@ -272,6 +323,7 @@ namespace CrimsonX.Services
                     AdapterIp6 = picked.v6,
                     Family = picked.endpointFamily,
                     Sni = sni,
+                    MasqueConnections = connections,
                     InstanceKey = instanceKey
                 };
                 if (dedupe) byKey[key] = endpoint;

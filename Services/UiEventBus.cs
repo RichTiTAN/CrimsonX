@@ -38,7 +38,8 @@ namespace CrimsonX.Services
         public void PublishConnectionProgress(int percent)
         {
             LastConnectionProgress = percent;
-            Dispatcher.UIThread.Post(() => ConnectionProgress?.Invoke(percent));
+            if (Dispatcher.UIThread.CheckAccess()) ConnectionProgress?.Invoke(percent);
+            else Dispatcher.UIThread.Post(() => ConnectionProgress?.Invoke(percent));
         }
 
         public void PublishRulesApplied()

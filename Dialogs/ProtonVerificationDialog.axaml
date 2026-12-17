@@ -1,0 +1,40 @@
+﻿<!--
+  CrimsonX - source available software.
+  Copyright (C) 2026 RichTiTAN. All rights reserved.
+  Licensed under the PolyForm Strict License 1.0.0.
+  https://polyformproject.org/licenses/strict/1.0.0
+  Licensing: CrimsonVPN.Support@proton.me
+-->
+
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:CrimsonX.Controls"
+        x:Class="CrimsonX.Dialogs.ProtonVerificationDialog"
+        Width="540" SizeToContent="Height"
+        CanResize="False" CanMinimize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent"
+        Icon="avares://CrimsonX/Assets/CrimsonX.ico"
+        Foreground="White" FontFamily="Segoe UI, Tahoma, sans-serif">
+
+    <Border Margin="20" Background="#000000" CornerRadius="8" BoxShadow="0 0 18 1 #E6000000">
+        <Border Background="#000000" BorderBrush="#2D3748" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+            <Grid RowDefinitions="30,Auto">
+                <controls:DialogTitleBar Grid.Row="0" x:Name="titleBar" Title="PROTON VERIFICATION"/>
+
+                <StackPanel Grid.Row="1" Margin="14" Spacing="10">
+                    <TextBlock x:Name="lblInfo" TextWrapping="Wrap" FontSize="12" LineHeight="18" Text="Proton requires a human verification before it releases exit servers. Open the official page, complete the check there, then come back here and press VERIFY."/>
+                    <Button x:Name="btnOpen" Classes="dlgAction primary" Content="OPEN VERIFICATION PAGE" HorizontalAlignment="Left" Height="32" Padding="16,0" CornerRadius="4" Click="Open_Click"/>
+                    <TextBlock x:Name="lblHint" TextWrapping="Wrap" FontSize="11" Foreground="#8B949E" Text="Finish the check in the browser tab, then return to this window and press VERIFY."/>
+                    <TextBlock x:Name="lblError" Foreground="#EF6666" FontSize="11" IsVisible="False" Text="Proton did not offer a verification type this window can complete."/>
+                    <Border Classes="dlgActionBox" HorizontalAlignment="Right">
+                        <Grid ColumnDefinitions="Auto,1,Auto">
+                            <Button x:Name="btnVerify" Grid.Column="0" Classes="dlgAction primary" Content="VERIFY" Click="Verify_Click" CornerRadius="4,0,0,4" MinWidth="72"/>
+                            <Border Grid.Column="1" Background="#2D3748"/>
+                            <Button x:Name="btnCancel" Grid.Column="2" Classes="dlgAction" Content="CANCEL" Click="Cancel_Click" CornerRadius="0,4,4,0" MinWidth="72"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Border>
+</Window>

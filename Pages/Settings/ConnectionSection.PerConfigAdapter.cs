@@ -9,7 +9,7 @@ using CrimsonX.Models;
 
 namespace CrimsonX.Pages
 {
-    public partial class SettingsPage
+    public partial class ConnectionSection
     {
         // ── Per-config adapters ──
 
@@ -67,7 +67,7 @@ namespace CrimsonX.Pages
             RefreshPerConfigAdapterCombos();
         }
 
-        private void btnPerConfigScanAdapters_Click(object? sender, RoutedEventArgs e) => ScanAdapters();
+        private void btnPerConfigScanAdapters_Click(object? sender, RoutedEventArgs e) => Host?.ScanAdapters();
 
         private void btnCustomConfigAdapter2_Click(object? sender, RoutedEventArgs e)
         {
@@ -199,13 +199,13 @@ namespace CrimsonX.Pages
         {
             if (cfg == null || !cfg.EnablePerConfigAdapters) return false;
             cfg.EnablePerConfigAdapters = false;
-            bool restore = (cfg.AdapterBindingBeforePerConfig || cfg.AdapterBalanceBeforePerConfig)
-                           && !string.IsNullOrWhiteSpace(cfg.SelectedAdapterIp);
-            if (restore)
-            {
-                cfg.EnableAdapterBinding = cfg.AdapterBindingBeforePerConfig;
-                cfg.EnableLoadBalanceAdapters = cfg.AdapterBalanceBeforePerConfig;
-            }
+            bool restoreBinding = cfg.AdapterBindingBeforePerConfig
+                                  && !string.IsNullOrWhiteSpace(cfg.SelectedAdapterIp);
+            bool restoreBalance = cfg.AdapterBalanceBeforePerConfig
+                                  && CrimsonX.Services.XrayConfigWriter.AdapterIps(cfg.LoadBalanceAdapters).Count >= 2;
+            bool restore = restoreBinding || restoreBalance;
+            cfg.EnableAdapterBinding = restoreBinding;
+            cfg.EnableLoadBalanceAdapters = restoreBalance;
             cfg.AdapterBindingBeforePerConfig = false;
             cfg.AdapterBalanceBeforePerConfig = false;
             return restore;
@@ -225,6 +225,7 @@ namespace CrimsonX.Pages
             {
                 cfg.EnablePerConfigAdapters = false;
                 cfg.AdapterBindingBeforePerConfig = false;
+                cfg.AdapterBalanceBeforePerConfig = false;
                 restored = false;
             }
             var tog = this.FindControl<ToggleButton>("togPerConfigAdapter");
@@ -235,17 +236,8 @@ namespace CrimsonX.Pages
                 try { tog.IsChecked = false; }
                 finally { _isInitializingSettings = wasInit; }
             }
-            if (restored)
-            {
-                var bindTog = this.FindControl<ToggleSwitch>("togAdapterBinding");
-                if (bindTog != null)
-                {
-                    bool wasInit = _isInitializingSettings;
-                    _isInitializingSettings = true;
-                    try { bindTog.IsChecked = true; }
-                    finally { _isInitializingSettings = wasInit; }
-                }
-            }
+            SyncAdapterBindingSwitchFromConfig();
+            Host?.Advanced?.SyncLoadBalanceSwitchFromConfig();
             ApplyPerConfigAdapterVisibility();
             RecalculateCustomConfigsDirty();
             if (save) main.RequestConfigSave();
@@ -260,3 +252,4 @@ namespace CrimsonX.Pages
         }
     }
 }
+

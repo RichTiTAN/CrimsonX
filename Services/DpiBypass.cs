@@ -47,6 +47,9 @@ namespace CrimsonX.Services
 
         public static string Preset(AppConfig config) => NormalizePreset(config?.DpiBypassPreset);
 
+        public static bool IsStrongPreset(string? preset)
+            => string.Equals(NormalizePreset(preset ?? ""), Strong, StringComparison.Ordinal);
+
         public static bool ApplyToXrayOutbound(JObject outbound, AppConfig config)
         {
             if (!Enabled(config) || !XrayCarriesTls(outbound)) return false;

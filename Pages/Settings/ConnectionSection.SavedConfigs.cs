@@ -1,4 +1,4 @@
-/*
+﻿/*
  * CrimsonX - source available software.
  * Copyright (C) 2026 RichTiTAN. All rights reserved.
  * Licensed under the PolyForm Strict License 1.0.0.
@@ -33,6 +33,7 @@ namespace CrimsonX.Pages
         private static readonly IBrush BadBrush = new SolidColorBrush(Color.FromRgb(0xFC, 0x81, 0x81));
         private static readonly IBrush MutedBrush = new SolidColorBrush(Color.FromRgb(0x8B, 0x94, 0x9E));
 
+        public string Key { get; set; } = "";
         public string Raw { get; set; } = "";
         public string Detail { get; set; } = "";
         public bool LabelEdited { get; set; }
@@ -121,10 +122,11 @@ namespace CrimsonX.Pages
         public bool HasRight => Right != null;
     }
 
-    public partial class SettingsPage
+    public partial class ConnectionSection
     {
         private readonly List<SavedConfigItem> _savedConfigs = new();
         private int _savedConfigsGeneration;
+        private bool _savedConfigsExpanded;
         private bool _isSavedConfigPinging;
         private Control? _pressedSavedRow;
 
@@ -137,8 +139,7 @@ namespace CrimsonX.Pages
         {
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
-            _configComboEntries = preloaded ?? AppCustomConfigStore.Load(cfg);
-            var options = AppCustomConfigStore.DisplayOptions(_configComboEntries);
+            _configComboEntries = preloaded ?? AppCustomConfigStore.LoadIndex(cfg);
             bool wasSuppressed = _suppressConfigComboSync;
             _suppressConfigComboSync = true;
             try
@@ -148,6 +149,12 @@ namespace CrimsonX.Pages
                     var cb = this.FindControl<ComboBox>(name);
                     if (cb == null) continue;
                     string text = cb.Text ?? "";
+                    List<string> options = name switch
+                    {
+                        "cbCustomConfig1" => AppCustomConfigStore.CustomConfigDisplayOptions(_configComboEntries, includeAuto: !IsAutoStaged(2)),
+                        "cbCustomConfig2" => AppCustomConfigStore.CustomConfigDisplayOptions(_configComboEntries, includeAuto: !IsAutoStaged(1)),
+                        _ => AppCustomConfigStore.DisplayOptions(_configComboEntries)
+                    };
                     cb.ItemsSource = options;
                     cb.SelectedIndex = -1;
                     cb.Text = text;
@@ -168,16 +175,40 @@ namespace CrimsonX.Pages
             if (sender is not ComboBox cb || cb.SelectedIndex < 0) return;
             int index = cb.SelectedIndex;
             var cfg = MainWindow.Instance?.Config;
+            if (cfg == null) return;
             EnsureCustomConfigDraft();
+            int slot = cb.Name != null && cb.Name.EndsWith("2", StringComparison.Ordinal) ? 2 : 1;
+            var options = cb.ItemsSource as System.Collections.Generic.IReadOnlyList<string>
+                          ?? System.Array.Empty<string>();
+            var pick = AppCustomConfigStore.ResolveCustomConfigOption(options, index);
+            if (pick.Auto)
+            {
+                _suppressConfigComboSync = true;
+                try
+                {
+                    cb.SelectedIndex = -1;
+                    SetSlotAuto(slot, true);
+                }
+                finally
+                {
+                    _suppressConfigComboSync = false;
+                }
+                MarkCustomConfigsTextDirty();
+                ScheduleConfigCombosRefresh();
+                if (!OtherSlotHasRaw(cfg, slot))
+                    MainWindow.Instance?.ShowToast(AppStrings.CustomAutoNeedsConfig, ToastKind.Error);
+                return;
+            }
             bool usable = true;
             string raw = "";
             string reason = "";
-            int slot = cb.Name != null && cb.Name.EndsWith("2", StringComparison.Ordinal) ? 2 : 1;
-            if (index > 0 && index - 1 < _configComboEntries.Count)
+            int entryIndex = pick.EntryIndex;
+            if (entryIndex >= 0 && entryIndex < _configComboEntries.Count)
             {
-                var entry = _configComboEntries[index - 1];
-                usable = ConfigConverter.TryAcceptFor(entry.Raw, ConfigTarget.Xray, out reason);
-                if (usable) raw = entry.Raw.Trim();
+                var entry = _configComboEntries[entryIndex];
+                string entryRaw = AppCustomConfigStore.LoadRawByKey(cfg, entry.Key);
+                usable = ConfigConverter.TryAcceptFor(entryRaw, ConfigTarget.Xray, out reason);
+                if (usable) raw = entryRaw.Trim();
             }
             _suppressConfigComboSync = true;
             try
@@ -185,6 +216,7 @@ namespace CrimsonX.Pages
                 cb.SelectedIndex = -1;
                 if (usable)
                 {
+                    if (IsAutoStaged(slot)) ClearStagedAuto(slot);
                     SetConfigRaw(cfg, slot, raw);
                     ShowCustomConfigSlot(slot, raw);
                 }
@@ -199,8 +231,9 @@ namespace CrimsonX.Pages
                 MainWindow.Instance?.ShowToast(AppStrings.ToastConfigNotForXray + reason, ToastKind.Error);
                 return;
             }
+            ScheduleConfigCombosRefresh();
             MarkCustomConfigsTextDirty();
-            _ = ValidateSlotAfterPickAsync(slot, raw);
+            if (raw.Length > 0) _ = ValidateSlotAfterPickAsync(slot, raw);
         }
 
         private async Task ValidateSlotAfterPickAsync(int slot, string raw)
@@ -235,7 +268,16 @@ namespace CrimsonX.Pages
             }
             var box = this.FindControl<TextBox>("txtSavedConfigImport");
             if (box != null) box.PlaceholderText = AppStrings.SavedConfigsImportPlaceholder;
-            RefreshSavedConfigs();
+            if (SavedConfigsExpanded()) RefreshSavedConfigs();
+        }
+
+        private bool SavedConfigsExpanded() => IsSectionExpanded && _savedConfigsExpanded;
+
+        internal void ReleaseSavedConfigs()
+        {
+            _savedConfigsGeneration++;
+            _savedConfigs.Clear();
+            ApplySavedConfigRows(new List<SavedConfigRow>());
         }
 
         internal void RefreshSavedConfigs()
@@ -250,14 +292,13 @@ namespace CrimsonX.Pages
             }
             CrimsonX.Services.BackgroundTask.Run("settings.saved-configs", async () =>
             {
-                var entries = await Task.Run(() => AppCustomConfigStore.Load(cfg)).ConfigureAwait(false);
-                var prepared = new List<(string Raw, string Label, bool LabelEdited, string Detail)>(entries.Count);
+                var entries = await Task.Run(() => AppCustomConfigStore.LoadIndex(cfg)).ConfigureAwait(false);
+                var prepared = new List<(string Key, string Label, bool LabelEdited, string Detail)>(entries.Count);
                 foreach (var entry in entries)
                 {
-                    if (entry == null || string.IsNullOrWhiteSpace(entry.Raw)) continue;
-                    string raw = entry.Raw.Trim();
-                    string label = string.IsNullOrWhiteSpace(entry.Label) ? ConfigConverter.LabelFor(raw) : entry.Label;
-                    prepared.Add((raw, label, entry.LabelEdited, raw.Length > 300 ? raw.Substring(0, 300) + "..." : raw));
+                    if (entry == null || string.IsNullOrWhiteSpace(entry.Key)) continue;
+                    string label = string.IsNullOrWhiteSpace(entry.Label) ? entry.Preview ?? "" : entry.Label;
+                    prepared.Add((entry.Key, label, entry.LabelEdited, entry.Preview ?? ""));
                 }
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -267,7 +308,7 @@ namespace CrimsonX.Pages
                     {
                         items.Add(new SavedConfigItem
                         {
-                            Raw = entry.Raw,
+                            Key = entry.Key,
                             Label = entry.Label,
                             LabelEdited = entry.LabelEdited,
                             Detail = entry.Detail,
@@ -295,6 +336,14 @@ namespace CrimsonX.Pages
             });
         }
 
+        private string SavedConfigRawOf(SavedConfigItem item)
+        {
+            if (item == null) return "";
+            if (!string.IsNullOrEmpty(item.Raw)) return item.Raw;
+            var cfg = MainWindow.Instance?.Config;
+            return cfg == null ? "" : AppCustomConfigStore.LoadRawByKey(cfg, item.Key);
+        }
+
         private void ApplySavedConfigRows(List<SavedConfigRow> rows)
         {
             var list = this.FindControl<ListBox>("lstSavedConfigs");
@@ -311,7 +360,9 @@ namespace CrimsonX.Pages
         {
             var pan = this.FindControl<Border>("panSavedConfigs");
             if (pan == null) return;
+            _savedConfigsExpanded = expanded;
             if (expanded) RefreshSavedConfigs();
+            else ReleaseSavedConfigs();
             var ico = this.FindControl<PathIcon>("icoSavedConfigsExpander");
             var panToggle = this.FindControl<Border>("panSavedConfigsToggle");
             var btnToggle = this.FindControl<Button>("btnSavedConfigsToggle");
@@ -393,6 +444,12 @@ namespace CrimsonX.Pages
             if ((sender as Control)?.DataContext is not SavedConfigItem item) return;
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
+            string raw = SavedConfigRawOf(item);
+            if (raw.Length == 0)
+            {
+                MainWindow.Instance?.ShowToast(AppStrings.InvalidConfig, ToastKind.Error);
+                return;
+            }
             var btn = sender as Button;
             _isSavedConfigPinging = true;
             if (btn != null) btn.IsEnabled = false;
@@ -400,7 +457,7 @@ namespace CrimsonX.Pages
             {
                 using var cts = new CancellationTokenSource(15000);
                 var adapter = XrayConfigWriter.ProbeAdapter(cfg);
-                var res = await CustomConfigPinger.ProbeAsync(item.Raw, cfg, adapter.Name, adapter.Ip, cts.Token, useConfiguredAdapter: false);
+                var res = await CustomConfigPinger.ProbeAsync(raw, cfg, adapter.Name, adapter.Ip, cts.Token, useConfiguredAdapter: false);
                 bool measured = res != null && res.Measured;
                 long ping = measured ? res.Ping : -1;
                 bool timedOut = !measured && res != null && res.TimedOut;
@@ -428,7 +485,8 @@ namespace CrimsonX.Pages
             if ((sender as Control)?.DataContext is not SavedConfigItem item || !item.CanEditProfile) return;
             var cfg = MainWindow.Instance?.Config;
             if (cfg == null) return;
-            string oldRaw = item.Raw;
+            string oldRaw = SavedConfigRawOf(item);
+            if (oldRaw.Length == 0) return;
             string? edited = await ShowConfigEditorAsync(oldRaw, ConfigBuilderScope.SavedPool,
                 item.LabelEdited ? item.Label : null);
             if (string.IsNullOrWhiteSpace(edited)) return;
@@ -520,9 +578,15 @@ namespace CrimsonX.Pages
             {
                 var cfg = MainWindow.Instance?.Config;
                 if (cfg == null) return;
-                if (AppCustomConfigStore.Delete(cfg, item.Raw) > 0)
+                string raw = SavedConfigRawOf(item);
+                if (raw.Length == 0)
                 {
-                    ClearSlotsForDeletedConfig(item.Raw);
+                    MainWindow.Instance?.ShowToast(AppStrings.ToastCustomProxyNotSaved, ToastKind.Error);
+                    return;
+                }
+                if (AppCustomConfigStore.Delete(cfg, raw) > 0)
+                {
+                    ClearSlotsForDeletedConfig(raw);
                     MainWindow.Instance?.ShowToast(AppStrings.ToastCustomProxyDeleted, ToastKind.Success);
                     RefreshSavedConfigs();
                 }
@@ -617,7 +681,8 @@ namespace CrimsonX.Pages
             {
                 var cfg = MainWindow.Instance?.Config;
                 if (cfg == null) return;
-                string oldRaw = item.Raw;
+                string oldRaw = SavedConfigRawOf(item);
+                if (oldRaw.Length == 0) return;
                 if (!AppCustomConfigStore.Rename(cfg, oldRaw, name, out string updatedRaw, out string reason))
                 {
                     MainWindow.Instance?.ShowToast(AppStrings.SavedConfigEditFailed + ": " + reason, ToastKind.Error);
@@ -645,7 +710,9 @@ namespace CrimsonX.Pages
 
         private async Task CopySavedConfigAsync(SavedConfigItem item)
         {
-            string text = ConfigShareText.Build(item.Raw);
+            string raw = SavedConfigRawOf(item);
+            if (raw.Length == 0) return;
+            string text = ConfigShareText.Build(raw);
             if (string.IsNullOrWhiteSpace(text)) return;
             try
             {
@@ -661,3 +728,4 @@ namespace CrimsonX.Pages
         }
     }
 }
+

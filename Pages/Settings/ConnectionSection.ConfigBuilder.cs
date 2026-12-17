@@ -1,4 +1,4 @@
-/*
+﻿/*
  * CrimsonX - source available software.
  * Copyright (C) 2026 RichTiTAN. All rights reserved.
  * Licensed under the PolyForm Strict License 1.0.0.
@@ -14,7 +14,7 @@ using CrimsonX.Services;
 
 namespace CrimsonX.Pages
 {
-    public partial class SettingsPage
+    public partial class ConnectionSection
     {
         private void btnCustomConfigBuild1_Click(object? sender, RoutedEventArgs e) => OpenConfigBuilder(1, edit: false);
 
@@ -49,5 +49,42 @@ namespace CrimsonX.Pages
             if (string.IsNullOrWhiteSpace(raw)) return;
             await ApplyCustomConfigRawAsync(slot, raw);
         }
+
+        private void btnXrayExitBuild_Click(object? sender, RoutedEventArgs e)
+            => BackgroundTask.RunOnceOnUi("settings.exit-node.build", () => ExitNodeBuildAsync());
+
+        private void btnXrayExitEdit_Click(object? sender, RoutedEventArgs e)
+            => BackgroundTask.RunOnceOnUi("settings.exit-node.edit", () => ExitNodeEditAsync());
+
+        private async Task ExitNodeBuildAsync()
+        {
+            string? built = await ConfigBuilderDialog.ShowAsync("", ConfigBuilderScope.SavedPool);
+            if (string.IsNullOrWhiteSpace(built)) return;
+            if (await ApplyExitNodeRawAsync(built))
+            {
+                _exitNodeDirty = false;
+                UpdateExitNodeSubmitVisibility();
+            }
+        }
+
+        private async Task ExitNodeEditAsync()
+        {
+            var cfg = MainWindow.Instance?.Config;
+            if (cfg == null) return;
+            string existing = VisibleExitNodeRaw(cfg);
+            if (existing.Length == 0)
+            {
+                MainWindow.Instance?.ShowToast(AppStrings.CustomProxyEmpty, ToastKind.Error);
+                return;
+            }
+            string? raw = await ShowConfigEditorAsync(existing, ConfigBuilderScope.SavedPool);
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            if (await ApplyExitNodeRawAsync(raw))
+            {
+                _exitNodeDirty = false;
+                UpdateExitNodeSubmitVisibility();
+            }
+        }
     }
 }
+

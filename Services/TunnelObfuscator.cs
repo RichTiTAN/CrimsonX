@@ -24,14 +24,22 @@ namespace CrimsonX.Services
         private const int DecoyCount = 6;
         private const int DecoyMinBytes = 64;
         private const int DecoyMaxBytes = 768;
+        private const int StunRequestBytes = 20;
+        private const int WebRtcCheckBytes = 100;
+        private const string IceAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         private const int BufferSize = 1600;
 
         private readonly Socket _local;
-        private readonly Socket _upstream;
         private readonly TunnelKind _kind;
+        private readonly bool _strongProbes;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
-        private volatile EndPoint _client;
-        private bool _seenClient;
+        private readonly Dictionary<EndPoint, Session> _sessions = new Dictionary<EndPoint, Session>();
+        private readonly object _sessionSync = new object();
+        private readonly AddressFamily _addressFamily;
+        private readonly IPAddress _sourceAddress;
+        private readonly IPEndPoint _target;
+        private Socket _pendingUpstream;
+        private Session _primary;
         private int _decoys;
         private bool _disposed;
 
@@ -43,19 +51,41 @@ namespace CrimsonX.Services
 
         public int Decoys => Volatile.Read(ref _decoys);
 
-        private TunnelObfuscator(Socket local, Socket upstream, TunnelKind kind, string target, string bound)
+        private sealed class Session
+        {
+            public Session(EndPoint client, Socket upstream)
+            {
+                Client = client;
+                Upstream = upstream;
+            }
+
+            public EndPoint Client { get; }
+
+            public Socket Upstream { get; }
+
+            public bool Seen;
+        }
+
+        private TunnelObfuscator(Socket local, Socket upstream, AddressFamily addressFamily, IPAddress sourceAddress,
+            IPEndPoint target, TunnelKind kind, bool strongProbes, string targetText, string bound)
         {
             _local = local;
-            _upstream = upstream;
+            _pendingUpstream = upstream;
+            _addressFamily = addressFamily;
+            _sourceAddress = sourceAddress;
+            _target = target;
             _kind = kind;
-            Target = target;
+            _strongProbes = strongProbes;
+            Target = targetText;
             Bound = bound;
             Port = ((IPEndPoint)local.LocalEndPoint).Port;
             Task.Run(() => PumpClientAsync(_cts.Token));
-            Task.Run(() => PumpServerAsync(_cts.Token));
         }
 
         public static TunnelObfuscator TryStart(TunnelKind kind, string host, int port, AdapterBinding binding, out string error)
+            => TryStart(kind, host, port, binding, false, out error);
+
+        public static TunnelObfuscator TryStart(TunnelKind kind, string host, int port, AdapterBinding binding, bool strongProbes, out string error)
         {
             error = "";
             if (port <= 0 || port > 65535)
@@ -82,15 +112,13 @@ namespace CrimsonX.Services
             Socket local = null;
             try
             {
-                upstream = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
-                upstream.Bind(source.Length > 0
-                    ? new IPEndPoint(IPAddress.Parse(source), 0)
-                    : new IPEndPoint(address.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0));
-                upstream.Connect(new IPEndPoint(address, port));
+                var target = new IPEndPoint(address, port);
+                IPAddress sourceAddress = source.Length > 0 ? IPAddress.Parse(source) : null;
+                upstream = NewUpstream(address.AddressFamily, sourceAddress, target);
                 local = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 local.Bind(new IPEndPoint(IPAddress.Loopback, 0));
                 string bound = source.Length > 0 ? (pinned ? $"{source} ({adapter})" : source) : "the default route";
-                var relay = new TunnelObfuscator(local, upstream, kind, $"{host}:{port}", bound);
+                var relay = new TunnelObfuscator(local, upstream, address.AddressFamily, sourceAddress, target, kind, strongProbes, $"{host}:{port}", bound);
                 local = null;
                 upstream = null;
                 return relay;
@@ -111,17 +139,18 @@ namespace CrimsonX.Services
         {
             error = "";
             if (cfg == null || endpoint == null || relays == null) return false;
-            if (!cfg.EnableCustomConfigObfuscation) return false;
+            if (!DpiBypass.Enabled(cfg)) return false;
             if (endpoint["detour"] != null) return false;
             if (AwgConfig.IsAwgEndpoint(endpoint)) return false;
             string type = endpoint["type"]?.ToString() ?? "";
             var binding = AdapterBindings.Resolve(target?.AdapterName ?? "", target?.AdapterIp ?? "");
             var created = new List<TunnelObfuscator>();
+            bool strongProbes = DpiBypass.IsStrongPreset(cfg.DpiBypassPreset);
             bool applied;
             if (type.Equals("wireguard", StringComparison.OrdinalIgnoreCase))
-                applied = ApplyWireGuard(endpoint, binding, created, out error);
+                applied = ApplyWireGuard(endpoint, binding, strongProbes, created, out error);
             else if (type.Equals("openvpn-client", StringComparison.OrdinalIgnoreCase))
-                applied = ApplyOpenVpn(endpoint, binding, created, out error);
+                applied = ApplyOpenVpn(endpoint, binding, strongProbes, created, out error);
             else
                 return false;
             if (!applied)
@@ -138,7 +167,7 @@ namespace CrimsonX.Services
             return true;
         }
 
-        private static bool ApplyWireGuard(JObject endpoint, AdapterBinding binding, List<TunnelObfuscator> created, out string error)
+        private static bool ApplyWireGuard(JObject endpoint, AdapterBinding binding, bool strongProbes, List<TunnelObfuscator> created, out string error)
         {
             error = "";
             if (endpoint["peers"] is not JArray peers || peers.Count == 0)
@@ -159,7 +188,7 @@ namespace CrimsonX.Services
             }
             foreach (var item in planned)
             {
-                var relay = TryStart(TunnelKind.WireGuard, item.Host, item.Port, binding, out error);
+                var relay = TryStart(TunnelKind.WireGuard, item.Host, item.Port, binding, strongProbes, out error);
                 if (relay == null) return false;
                 created.Add(relay);
             }
@@ -171,7 +200,7 @@ namespace CrimsonX.Services
             return true;
         }
 
-        private static bool ApplyOpenVpn(JObject endpoint, AdapterBinding binding, List<TunnelObfuscator> created, out string error)
+        private static bool ApplyOpenVpn(JObject endpoint, AdapterBinding binding, bool strongProbes, List<TunnelObfuscator> created, out string error)
         {
             error = "";
             if (IsTcp(endpoint["network"])) return false;
@@ -199,7 +228,7 @@ namespace CrimsonX.Services
             }
             foreach (var item in planned)
             {
-                var relay = TryStart(TunnelKind.OpenVpn, item.Host, item.Port, binding, out error);
+                var relay = TryStart(TunnelKind.OpenVpn, item.Host, item.Port, binding, strongProbes, out error);
                 if (relay == null) return false;
                 created.Add(relay);
             }
@@ -255,10 +284,73 @@ namespace CrimsonX.Services
             return fallback;
         }
 
+        private static Socket NewUpstream(AddressFamily family, IPAddress source, IPEndPoint target)
+        {
+            var socket = new Socket(family, SocketType.Dgram, ProtocolType.Udp);
+            try
+            {
+                socket.Bind(source != null
+                    ? new IPEndPoint(source, 0)
+                    : new IPEndPoint(family == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0));
+                socket.Connect(target);
+                return socket;
+            }
+            catch
+            {
+                try { socket.Dispose(); } catch { }
+                throw;
+            }
+        }
+
+        private Session SessionFor(EndPoint client)
+        {
+            Session primary = _primary;
+            if (primary != null && client.Equals(primary.Client)) return primary;
+            lock (_sessionSync)
+            {
+                if (_disposed) return null;
+                if (_sessions.TryGetValue(client, out var existing))
+                {
+                    _primary = existing;
+                    return existing;
+                }
+                Socket upstream;
+                Socket pending = _pendingUpstream;
+                if (pending != null && _sessions.Count == 0)
+                {
+                    _pendingUpstream = null;
+                    upstream = pending;
+                }
+                else
+                {
+                    try { upstream = NewUpstream(_addressFamily, _sourceAddress, _target); }
+                    catch { return null; }
+                }
+                var session = new Session(client, upstream);
+                _sessions[client] = session;
+                _primary = session;
+                _ = Task.Run(() => PumpServerAsync(session, _cts.Token));
+                return session;
+            }
+        }
+
+        private void DropSession(Session session)
+        {
+            lock (_sessionSync)
+            {
+                if (_sessions.TryGetValue(session.Client, out var current) && ReferenceEquals(current, session))
+                    _sessions.Remove(session.Client);
+                if (ReferenceEquals(_primary, session)) _primary = null;
+            }
+            try { session.Upstream.Dispose(); } catch { }
+        }
+
         private async Task PumpClientAsync(CancellationToken ct)
         {
             var buffer = new byte[BufferSize];
             var decoy = new byte[DecoyMaxBytes];
+            var stun = _strongProbes ? new byte[StunRequestBytes] : null;
+            var webRtc = _strongProbes ? new byte[WebRtcCheckBytes] : null;
             EndPoint from = new IPEndPoint(IPAddress.Any, 0);
             while (!ct.IsCancellationRequested)
             {
@@ -266,46 +358,139 @@ namespace CrimsonX.Services
                 try { result = await _local.ReceiveFromAsync(buffer.AsMemory(), SocketFlags.None, from, ct).ConfigureAwait(false); }
                 catch { return; }
                 if (result.ReceivedBytes <= 0) continue;
-                _client = result.RemoteEndPoint;
+                var session = SessionFor(result.RemoteEndPoint);
+                if (session == null) continue;
                 var data = buffer.AsMemory(0, result.ReceivedBytes);
-                bool first = !_seenClient;
-                _seenClient = true;
-                if (first || IsHandshake(data.Span)) SendDecoys(decoy);
-                try { await _upstream.SendAsync(data, SocketFlags.None, ct).ConfigureAwait(false); } catch { }
+                bool first = !session.Seen;
+                session.Seen = true;
+                if (first || IsHandshake(data.Span)) SendDecoys(session.Upstream, decoy, stun, webRtc);
+                try { await session.Upstream.SendAsync(data, SocketFlags.None, ct).ConfigureAwait(false); } catch { }
             }
         }
 
-        private async Task PumpServerAsync(CancellationToken ct)
+        private async Task PumpServerAsync(Session session, CancellationToken ct)
         {
             var buffer = new byte[BufferSize];
             while (!ct.IsCancellationRequested)
             {
                 int read;
-                try { read = await _upstream.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, ct).ConfigureAwait(false); }
-                catch { return; }
+                try { read = await session.Upstream.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, ct).ConfigureAwait(false); }
+                catch
+                {
+                    if (!ct.IsCancellationRequested && !_disposed) DropSession(session);
+                    return;
+                }
                 if (read <= 0) continue;
-                var client = _client;
-                if (client == null) continue;
-                try { await _local.SendToAsync(buffer.AsMemory(0, read), SocketFlags.None, client, ct).ConfigureAwait(false); } catch { }
+                try { await _local.SendToAsync(buffer.AsMemory(0, read), SocketFlags.None, session.Client, ct).ConfigureAwait(false); } catch { }
             }
         }
 
-        private void SendDecoys(byte[] decoy)
+        private void SendDecoys(Socket upstream, byte[] decoy, byte[] stun, byte[] webRtc)
         {
             for (int i = 0; i < DecoyCount; i++)
             {
                 int size = Random.Shared.Next(DecoyMinBytes, DecoyMaxBytes + 1);
                 RandomNumberGenerator.Fill(decoy.AsSpan(0, size));
-                try { _upstream.Send(decoy, 0, size, SocketFlags.None); }
+                try { upstream.Send(decoy, 0, size, SocketFlags.None); }
                 catch { return; }
                 Interlocked.Increment(ref _decoys);
             }
+            if (!_strongProbes || stun == null || webRtc == null) return;
+            WriteStunBindingRequest(stun);
+            try { upstream.Send(stun, 0, stun.Length, SocketFlags.None); }
+            catch { return; }
+            Interlocked.Increment(ref _decoys);
+            WriteWebRtcIceCheck(webRtc);
+            try { upstream.Send(webRtc, 0, webRtc.Length, SocketFlags.None); }
+            catch { return; }
+            Interlocked.Increment(ref _decoys);
+        }
+
+        private static void WriteStunBindingRequest(byte[] packet)
+        {
+            packet[0] = 0x00;
+            packet[1] = 0x01;
+            packet[2] = 0x00;
+            packet[3] = 0x00;
+            packet[4] = 0x21;
+            packet[5] = 0x12;
+            packet[6] = 0xA4;
+            packet[7] = 0x42;
+            RandomNumberGenerator.Fill(packet.AsSpan(8, packet.Length - 8));
+        }
+
+        private static void WriteWebRtcIceCheck(byte[] packet)
+        {
+            packet[0] = 0x00;
+            packet[1] = 0x01;
+            packet[2] = 0x00;
+            packet[3] = 0x50;
+            packet[4] = 0x21;
+            packet[5] = 0x12;
+            packet[6] = 0xA4;
+            packet[7] = 0x42;
+            RandomNumberGenerator.Fill(packet.AsSpan(8, 12));
+            packet[20] = 0x00;
+            packet[21] = 0x06;
+            packet[22] = 0x00;
+            packet[23] = 0x11;
+            for (int i = 24; i < 32; i++) packet[i] = (byte)IceAlphabet[Random.Shared.Next(IceAlphabet.Length)];
+            packet[32] = (byte)':';
+            for (int i = 33; i < 41; i++) packet[i] = (byte)IceAlphabet[Random.Shared.Next(IceAlphabet.Length)];
+            packet[41] = 0x00;
+            packet[42] = 0x00;
+            packet[43] = 0x00;
+            packet[44] = 0x00;
+            packet[45] = 0x24;
+            packet[46] = 0x00;
+            packet[47] = 0x04;
+            packet[48] = 0x7E;
+            packet[49] = 0x7F;
+            packet[50] = 0x00;
+            packet[51] = 0xFF;
+            packet[52] = 0x80;
+            packet[53] = 0x2A;
+            packet[54] = 0x00;
+            packet[55] = 0x08;
+            RandomNumberGenerator.Fill(packet.AsSpan(56, 8));
+            packet[64] = 0x00;
+            packet[65] = 0x25;
+            packet[66] = 0x00;
+            packet[67] = 0x00;
+            packet[68] = 0x00;
+            packet[69] = 0x08;
+            packet[70] = 0x00;
+            packet[71] = 0x14;
+            RandomNumberGenerator.Fill(packet.AsSpan(72, 20));
+            packet[92] = 0x80;
+            packet[93] = 0x28;
+            packet[94] = 0x00;
+            packet[95] = 0x04;
+            uint fingerprint = Crc32(packet.AsSpan(0, 92)) ^ 0x5354554EU;
+            packet[96] = (byte)(fingerprint >> 24);
+            packet[97] = (byte)(fingerprint >> 16);
+            packet[98] = (byte)(fingerprint >> 8);
+            packet[99] = (byte)fingerprint;
+        }
+
+        private static uint Crc32(ReadOnlySpan<byte> data)
+        {
+            uint crc = 0xFFFFFFFF;
+            foreach (byte value in data)
+            {
+                crc ^= value;
+                for (int bit = 0; bit < 8; bit++)
+                    crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xEDB88320U : 0U);
+            }
+            return ~crc;
         }
 
         private bool IsHandshake(ReadOnlySpan<byte> data)
         {
             if (_kind == TunnelKind.WireGuard)
                 return data.Length == 148 && data[0] == 0x01 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00;
+            if (_kind == TunnelKind.Masque)
+                return data.Length >= 5 && (data[0] & 0x80) != 0 && (data[0] & 0x40) != 0 && (data[0] & 0x30) == 0;
             if (_kind == TunnelKind.OpenVpn)
                 return data.Length >= 2 && ((data[0] & 0x1F) == 7 || (data[0] & 0x1F) == 10);
             return false;
@@ -317,7 +502,21 @@ namespace CrimsonX.Services
             _disposed = true;
             try { _cts.Cancel(); } catch { }
             try { _local.Dispose(); } catch { }
-            try { _upstream.Dispose(); } catch { }
+            Session[] sessions;
+            Socket pending;
+            lock (_sessionSync)
+            {
+                sessions = _sessions.Values.ToArray();
+                _sessions.Clear();
+                _primary = null;
+                pending = _pendingUpstream;
+                _pendingUpstream = null;
+            }
+            foreach (var session in sessions)
+            {
+                try { session.Upstream.Dispose(); } catch { }
+            }
+            try { pending?.Dispose(); } catch { }
             try { _cts.Dispose(); } catch { }
         }
     }

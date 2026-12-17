@@ -1,4 +1,4 @@
-/*
+﻿/*
  * CrimsonX - source available software.
  * Copyright (C) 2026 RichTiTAN. All rights reserved.
  * Licensed under the PolyForm Strict License 1.0.0.
@@ -65,7 +65,7 @@ namespace CrimsonX.Pages
         public bool HasRight => Right != null;
     }
 
-    public partial class SettingsPage
+    public partial class ConnectionSection
     {
         private const int SubscriptionPingBatchSize = 15;
 
@@ -75,6 +75,7 @@ namespace CrimsonX.Pages
         private List<SubscriptionConfigRow> _subscriptionConfigRows = new();
         private readonly Dictionary<string, Dictionary<string, SavedConfigItem>> _subscriptionConfigCache = new(StringComparer.Ordinal);
         private bool _subscriptionsLoaded;
+        private bool _subscriptionsExpanded;
         private string _selectedSubscriptionId = "";
         private string _subscriptionLocalDraftId = "";
         private bool _subscriptionLocalInputAttached;
@@ -112,7 +113,7 @@ namespace CrimsonX.Pages
             AppStrings.ApplyToolTip(this.FindControl<Button>("btnSubscriptionUdpPingAll"), AppStrings.TtSubscriptionUdpPingAll);
             AppStrings.ApplyToolTip(this.FindControl<Button>("btnSubscriptionRefresh"), AppStrings.TtSubscriptionRefresh);
             AppStrings.ApplyToolTip(this.FindControl<ToggleButton>("togSubscriptionPool"), AppStrings.TtSubscriptionAddToPool);
-            RefreshSubscriptions();
+            if (SubscriptionsExpanded()) RefreshSubscriptions();
             UpdateSubscriptionPingButtons();
         }
 
@@ -130,12 +131,20 @@ namespace CrimsonX.Pages
             _subscriptionLocalInputAttached = true;
         }
 
+        private bool SubscriptionsExpanded() => IsSectionExpanded && _subscriptionsExpanded;
+
         internal void RefreshSubscriptions()
+        {
+            RefreshSubscriptionChips();
+            RefreshSubscriptionConfigs();
+        }
+
+        internal void RefreshSubscriptionChips()
         {
             if (!_subscriptionsLoaded)
             {
                 _subscriptions.Clear();
-                _subscriptions.AddRange(AppSubscriptionStore.Load());
+                _subscriptions.AddRange(AppSubscriptionStore.LoadIndex());
                 _subscriptionsLoaded = true;
             }
 
@@ -181,16 +190,11 @@ namespace CrimsonX.Pages
                 if (addChip != null) addChip.Classes.Set("disabled", !add.IsEnabled);
             }
 
-            var counter = this.FindControl<TextBlock>("lblSubscriptionsCount");
-            if (counter != null)
-                counter.Text = AppStrings.SubscriptionCount(_subscriptions.Count, AppSubscriptionStore.MaxSubscriptions);
-
             SetSubscriptionPoolToggle(SelectedSubscription()?.AddToPool == true);
-            RefreshSubscriptionConfigs();
             Dispatcher.UIThread.Post(UpdateSubscriptionScrollButton, DispatcherPriority.Background);
         }
 
-        private void AttachSubscriptionDrag()
+        internal void AttachSubscriptionDrag()
         {
             if (_subscriptionDragHelper != null) return;
             var list = this.FindControl<ItemsControl>("lstSubscriptions");
@@ -249,7 +253,8 @@ namespace CrimsonX.Pages
         internal void ReloadSubscriptionsFromStore()
         {
             _subscriptionsLoaded = false;
-            RefreshSubscriptions();
+            if (SubscriptionsExpanded()) RefreshSubscriptions();
+            else ReleaseSubscriptions();
             UpdateSubscriptionPingButtons();
         }
 
@@ -257,15 +262,45 @@ namespace CrimsonX.Pages
         {
             if (_subscriptionBusy) return;
             _subscriptionsLoaded = false;
-            RefreshSubscriptions();
+            if (SubscriptionsExpanded()) RefreshSubscriptions();
+            else ReleaseSubscriptions();
             UpdateSubscriptionPingButtons();
         }
 
         private void ReloadSubscriptions()
         {
             _subscriptionsLoaded = false;
-            RefreshSubscriptions();
+            if (SubscriptionsExpanded()) RefreshSubscriptions();
+            else ReleaseSubscriptions();
             UpdateSubscriptionPingButtons();
+        }
+
+        internal void ReleaseSubscriptions()
+        {
+            CancelSubscriptionWork();
+            ReleaseSubscriptionConfigs();
+            _subscriptions.Clear();
+            _subscriptionChips.Clear();
+            _subscriptionsLoaded = false;
+            _selectedSubscriptionId = "";
+            var chips = this.FindControl<ItemsControl>("lstSubscriptions");
+            if (chips != null) chips.ItemsSource = null;
+            AppSubscriptionStore.ReleaseCache();
+        }
+
+        private void ReleaseSubscriptionConfigs()
+        {
+            _subscriptionConfigs.Clear();
+            _subscriptionConfigRows.Clear();
+            _subscriptionConfigCache.Clear();
+            var list = this.FindControl<ListBox>("lstSubscriptionConfigs");
+            if (list != null)
+            {
+                list.ItemsSource = null;
+                list.IsVisible = false;
+            }
+            var empty = this.FindControl<StackPanel>("pnlSubscriptionEmpty");
+            if (empty != null) empty.IsVisible = false;
         }
 
         private void SetSubscriptionPoolToggle(bool value)
@@ -291,6 +326,11 @@ namespace CrimsonX.Pages
 
         private void RefreshSubscriptionConfigs()
         {
+            if (!SubscriptionsExpanded())
+            {
+                ReleaseSubscriptionConfigs();
+                return;
+            }
             AttachSubscriptionLocalInput();
             var entry = SelectedSubscription();
             var items = new List<SavedConfigItem>();
@@ -298,12 +338,17 @@ namespace CrimsonX.Pages
             var currentKeys = new HashSet<string>(StringComparer.Ordinal);
             if (entry != null)
             {
+                foreach (string cachedId in _subscriptionConfigCache.Keys
+                             .Where(id => !AppSubscriptionStore.SameId(id, entry.Id)).ToList())
+                {
+                    _subscriptionConfigCache.Remove(cachedId);
+                }
                 if (!_subscriptionConfigCache.TryGetValue(entry.Id, out cache))
                 {
                     cache = new Dictionary<string, SavedConfigItem>(StringComparer.Ordinal);
                     _subscriptionConfigCache[entry.Id] = cache;
                 }
-                foreach (string raw in entry.Configs)
+                foreach (string raw in AppSubscriptionStore.LoadConfigs(entry.Id))
                 {
                     string text = (raw ?? "").Trim();
                     if (text.Length == 0) continue;
@@ -397,13 +442,16 @@ namespace CrimsonX.Pages
         {
             var pan = this.FindControl<Border>("panSubscriptions");
             if (pan == null) return;
+            _subscriptionsExpanded = expanded;
             if (expanded)
             {
-                if (!_subscriptionsLoaded) RefreshSubscriptions();
+                if (!_subscriptionsLoaded) RefreshSubscriptionChips();
+                RefreshSubscriptionConfigs();
             }
             else
             {
                 CancelSubscriptionWork();
+                ReleaseSubscriptionConfigs();
             }
             var ico = this.FindControl<PathIcon>("icoSubscriptionsExpander");
             var panToggle = this.FindControl<Border>("panSubscriptionsToggle");
@@ -651,8 +699,9 @@ namespace CrimsonX.Pages
                 return;
             }
 
+            var current = AppSubscriptionStore.LoadConfigs(entry.Id);
             var known = new HashSet<string>(
-                entry.Configs.Select(SubscriptionConfigCacheKey), StringComparer.Ordinal);
+                current.Select(SubscriptionConfigCacheKey), StringComparer.Ordinal);
             var additions = parsed.Configs
                 .Where(config => known.Add(SubscriptionConfigCacheKey(config)))
                 .ToList();
@@ -661,7 +710,7 @@ namespace CrimsonX.Pages
                 MainWindow.Instance?.ShowToast(AppStrings.ToastSubscriptionConfigsDuplicate, ToastKind.Error);
                 return;
             }
-            var combined = new List<string>(entry.Configs);
+            var combined = new List<string>(current);
             combined.AddRange(additions);
             var outcome = AppSubscriptionStore.Update(entry.Id, entry.Name, entry.Url, combined, out _);
             if (outcome != SubscriptionUpdateResult.Updated && outcome != SubscriptionUpdateResult.Unchanged)
@@ -695,10 +744,11 @@ namespace CrimsonX.Pages
             var entry = SelectedSubscription();
             if (entry == null) return;
             string removeKey = SubscriptionConfigCacheKey(item.Raw);
-            var remaining = entry.Configs
+            var current = AppSubscriptionStore.LoadConfigs(entry.Id);
+            var remaining = current
                 .Where(config => !string.Equals(SubscriptionConfigCacheKey(config), removeKey, StringComparison.Ordinal))
                 .ToList();
-            if (remaining.Count == entry.Configs.Count) return;
+            if (remaining.Count == current.Count) return;
             if (_subscriptionConfigCache.TryGetValue(entry.Id, out var cache))
                 cache.Remove(removeKey);
             var outcome = AppSubscriptionStore.Update(entry.Id, entry.Name, entry.Url, remaining, out _);
@@ -724,9 +774,10 @@ namespace CrimsonX.Pages
         {
             if (_subscriptionBusy) return;
             var entry = _subscriptions.FirstOrDefault(e => AppSubscriptionStore.SameId(e.Id, id))
-                        ?? AppSubscriptionStore.Find(id);
+                        ?? AppSubscriptionStore.FindMeta(id);
             if (entry == null) return;
-            var result = await CrimsonX.Dialogs.SubscriptionEditorDialog.ShowAsync(entry);
+            var existingConfigs = AppSubscriptionStore.LoadConfigs(entry.Id);
+            var result = await CrimsonX.Dialogs.SubscriptionEditorDialog.ShowAsync(entry, existingConfigs);
             if (result == null) return;
             switch (AppSubscriptionStore.Update(id, result.Name, result.Url, result.Configs, out bool changed))
             {
@@ -843,7 +894,7 @@ namespace CrimsonX.Pages
 
         private async Task DeleteSubscriptionAsync(SubscriptionChipItem chip)
         {
-            int configCount = AppSubscriptionStore.Find(chip.Id)?.Configs.Count ?? 0;
+            int configCount = AppSubscriptionStore.FindMeta(chip.Id)?.ConfigCount ?? 0;
             if (configCount > 0 && !await ConfirmSubscriptionRemovalAsync(chip.DisplayName, configCount))
             {
                 SimpleLogger.Log($"[Subscriptions] Removal of '{chip.DisplayName}' cancelled.");
@@ -1089,7 +1140,7 @@ namespace CrimsonX.Pages
         {
             await AbandonSubscriptionTestsAsync();
             var entry = _subscriptions.FirstOrDefault(e => AppSubscriptionStore.SameId(e.Id, subscriptionId))
-                        ?? AppSubscriptionStore.Find(subscriptionId);
+                        ?? AppSubscriptionStore.FindMeta(subscriptionId);
             if (entry == null) return;
             string oldRaw = item.Raw;
             if (!ConfigConverter.TryWithLabel(oldRaw, name, out string renamed)
@@ -1099,7 +1150,8 @@ namespace CrimsonX.Pages
                 return;
             }
             string oldKey = SubscriptionConfigCacheKey(oldRaw);
-            int index = entry.Configs.FindIndex(config =>
+            var configs = AppSubscriptionStore.LoadConfigs(entry.Id);
+            int index = configs.FindIndex(config =>
                 string.Equals(config, oldRaw, StringComparison.Ordinal)
                 || string.Equals(SubscriptionConfigCacheKey(config), oldKey, StringComparison.Ordinal));
             if (index < 0) return;
@@ -1131,7 +1183,7 @@ namespace CrimsonX.Pages
         {
             await AbandonSubscriptionTestsAsync();
             var entry = _subscriptions.FirstOrDefault(e => AppSubscriptionStore.SameId(e.Id, subscriptionId))
-                        ?? AppSubscriptionStore.Find(subscriptionId);
+                        ?? AppSubscriptionStore.FindMeta(subscriptionId);
             if (entry == null) return;
             string oldRaw = item.Raw;
             string? edited = await ShowConfigEditorAsync(oldRaw, ConfigBuilderScope.SavedPool, item.Label);
@@ -1260,4 +1312,6 @@ namespace CrimsonX.Pages
         }
     }
 }
+
+
 

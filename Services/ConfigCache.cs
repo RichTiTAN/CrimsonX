@@ -62,6 +62,16 @@ namespace CrimsonX.Services
                 TextCache.Remove(TextOrder.Dequeue());
         }
 
+        public static void Forget(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            lock (Sync)
+            {
+                ForgetText(path);
+                ForgetList(path);
+            }
+        }
+
         private static void ForgetText(string path)
         {
             TextCache.Remove(path);
@@ -317,6 +327,36 @@ namespace CrimsonX.Services
                         RememberText(path, info, content);
                     else
                         ForgetText(path);
+                    ForgetList(path);
+                }
+                catch { }
+            }
+        }
+
+        public static string? LoadStringUncached(string path)
+        {
+            try
+            {
+                lock (Sync)
+                {
+                    if (!File.Exists(path)) return null;
+                    return DecryptBytes(path, File.ReadAllBytes(path));
+                }
+            }
+            catch { return null; }
+        }
+
+        public static void SaveStringUncached(string path, string content)
+        {
+            lock (Sync)
+            {
+                try
+                {
+                    byte[] plainBytes = Encoding.UTF8.GetBytes(content ?? "");
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    WriteAtomic(path, Encrypt(plainBytes));
+                    ForgetText(path);
                     ForgetList(path);
                 }
                 catch { }

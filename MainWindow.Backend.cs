@@ -88,6 +88,7 @@ public partial class MainWindow
 
     public void SaveConfig()
     {
+        CrimsonX.Services.ConnectionProfileService.OnConfigSaved(_cfg);
         ConfigService.Save(_cfg, _state, _cfg.CfgFile);
     }
 
@@ -275,9 +276,8 @@ public partial class MainWindow
 
     private void PositionToast(Border toast)
     {
-        var carousel = this.FindControl<Carousel>("MainCarousel");
-        bool onHome = carousel != null && carousel.SelectedIndex == 0;
-        bool onAppsGames = carousel != null && carousel.SelectedIndex == 5;
+        bool onHome = _previousNav == "Home";
+        bool onAppsGames = _previousNav == "AppsGames" || _previousNav == "Profiles";
         double hostHeight = 0, quickSettingsTop = 0;
         var quickSettings = this.FindControl<Control>("quickSettings");
         if (onHome && quickSettings != null && toast.Parent is Visual host)
@@ -286,7 +286,10 @@ public partial class MainWindow
             var point = quickSettings.TranslatePoint(new Point(0, 0), host);
             if (point.HasValue) quickSettingsTop = point.Value.Y;
         }
-        toast.Margin = new Thickness(0, 0, 0, ToastBottomForView(onHome, onAppsGames, hostHeight, quickSettingsTop));
+        double bottom = ToastBottomForView(onHome, onAppsGames, hostHeight, quickSettingsTop);
+        if (_previousNav == "Settings" && (_cfg?.PinTopBar ?? false))
+            bottom = Math.Max(bottom, ReadoutBarHeight() + ToastQuickSettingsGap);
+        toast.Margin = new Thickness(0, 0, 0, bottom);
     }
 
     private void RepositionVisibleToast()
@@ -401,6 +404,7 @@ public partial class MainWindow
 
     private void SetConnectButtonProgress(int percent)
     {
+        using var _busy = CrimsonX.Services.UiBusy.Scope("connect progress");
         EnsureConnectBoxResources();
         if (percent < 0)
         {
@@ -432,6 +436,7 @@ public partial class MainWindow
         {
             _fillAnimTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
             _fillAnimTimer.Tick += (s, e) => {
+                using var _busy = CrimsonX.Services.UiBusy.Scope("connect fill tick");
                 if (_targetFillPct < 0) return;
                 bool paused = CrimsonX.Helpers.MotionService.IsPaused;
                 if (paused) _currentFillPct = _targetFillPct;
@@ -473,6 +478,7 @@ public partial class MainWindow
 
     private void StopAllEngines(bool isClosing = false)
     {
+        using var _busy = CrimsonX.Services.UiBusy.Scope("disconnect cleanup");
         try { _reapplyCts?.Cancel(); } catch { }
         CrimsonX.Services.ExitNodeChain.SetChainActive(false);
         _lastEngineChangeUtc = DateTime.UtcNow;
@@ -495,8 +501,8 @@ public partial class MainWindow
         int? xrayPid = _xrayPid; _xrayPid = null;
         int? sbPid = _sbPid; _sbPid = null;
         StopTunnelWatch();
-        CrimsonX.Services.IpsecTunnelEngine.KillNow();
         var killTask = Task.Run(() => {
+            CrimsonX.Services.IpsecTunnelEngine.KillNow();
             CrimsonX.Services.ProcessService.KillVpnProcess(xrayDebugPid);
             CrimsonX.Services.ProcessService.KillVpnProcess(sbDebugPid);
             CrimsonX.Services.ProcessService.KillVpnProcess(xrayPid);
@@ -673,6 +679,12 @@ public partial class MainWindow
         Skip
     }
 
+    private readonly record struct ConnectPreCheck(
+        bool VpnAdapterInUse,
+        bool AdapterMissing,
+        bool DirectUdpAdapterMissing,
+        bool HasUsableConnection);
+
     private void btnConnect_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e) =>
         CrimsonX.Services.BackgroundTask.RunOnUi("connect click", () => HandleConnectRequestAsync(OfflineGuard.Ask));
 
@@ -684,6 +696,7 @@ public partial class MainWindow
     {
         try
         {
+        StartUiStallWatch();
         bool busy = _state.IsConnected || _state.IsEngineRunning;
         if (busy)
         {
@@ -702,69 +715,53 @@ public partial class MainWindow
             StopAllEngines();
             return;
         }
-        if (_cfg.LastXrayMode == "VPN Mode")
+        var pre = await Task.Run(() =>
         {
-            if (IsVpnAdapterInUse())
+            string selectedName = _cfg.SelectedAdapterName ?? "";
+            string directUdpName = _cfg.DirectUdpAdapterName ?? "";
+            bool vpnMode = string.Equals(_cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase);
+            bool bindingCheck = _cfg.EnableAdapterBinding && !string.IsNullOrWhiteSpace(selectedName);
+            bool perConfigCheck = CrimsonX.Services.XrayConfigWriter.UsesPerConfigAdapters(_cfg);
+            bool directUdpCheck = _cfg.EnableDirectUDP && !string.IsNullOrWhiteSpace(directUdpName);
+            bool wantsUsable = guard != OfflineGuard.Skip;
+            if (!vpnMode && !bindingCheck && !perConfigCheck && !directUdpCheck && !wantsUsable)
+                return new ConnectPreCheck(false, false, false, true);
+            var adapters = CrimsonX.Services.ConnectivityService.Snapshot();
+            bool vpnInUse = vpnMode && CrimsonX.Services.VpnAdapterGuard.IsInUse(adapters);
+            bool adapterMissing = false;
+            if (bindingCheck)
+                adapterMissing = !adapters.Any(a => a.IsUp && string.Equals(a.Name, selectedName, StringComparison.Ordinal));
+            if (!adapterMissing && perConfigCheck)
             {
-                bool isFa = CrimsonX.Localization.AppStrings.IsPersian;
+                for (int slot = 1; slot <= 2; slot++)
+                {
+                    var (pickedName, pickedIp) = CrimsonX.Services.XrayConfigWriter.CustomConfigAdapter(_cfg, slot);
+                    if (pickedIp.Length == 0) continue;
+                    if (!adapters.Any(a => a.IsUp && string.Equals(a.Name, pickedName, StringComparison.Ordinal)))
+                    {
+                        adapterMissing = true;
+                        break;
+                    }
+                }
+            }
+            bool directUdpMissing = directUdpCheck
+                && !adapters.Any(a => a.IsUp && string.Equals(a.Name, directUdpName, StringComparison.Ordinal));
+            bool usable = !wantsUsable || CrimsonX.Services.ConnectivityService.HasUsableConnection(adapters);
+            return new ConnectPreCheck(vpnInUse, adapterMissing, directUdpMissing, usable);
+        });
+        using (CrimsonX.Services.UiBusy.Scope("connect checks"))
+        {
+            if (pre.VpnAdapterInUse)
+            {
                 ShowToast(CrimsonX.Localization.AppStrings.ToastVpnInUse, ToastKind.Error);
                 return;
             }
-        }
-        if (_cfg.EnableAdapterBinding && !string.IsNullOrWhiteSpace(_cfg.SelectedAdapterName))
-        {
-            var adapters = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
-            bool exists = false;
-            foreach (var adapter in adapters)
-            {
-                if (adapter.Name == _cfg.SelectedAdapterName && adapter.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
-                {
-                    exists = true;
-                    break;
-                }
-            }
-            if (!exists)
+            if (pre.AdapterMissing)
             {
                 ShowToast(CrimsonX.Localization.AppStrings.ToastAdapterNotAvailable, ToastKind.Error);
                 return;
             }
-        }
-        if (CrimsonX.Services.XrayConfigWriter.UsesPerConfigAdapters(_cfg))
-        {
-            var adapters = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
-            for (int slot = 1; slot <= 2; slot++)
-            {
-                var (pickedName, pickedIp) = CrimsonX.Services.XrayConfigWriter.CustomConfigAdapter(_cfg, slot);
-                if (pickedIp.Length == 0) continue;
-                bool exists = false;
-                foreach (var adapter in adapters)
-                {
-                    if (adapter.Name == pickedName && adapter.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
-                    {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (!exists)
-                {
-                    ShowToast(CrimsonX.Localization.AppStrings.ToastAdapterNotAvailable, ToastKind.Error);
-                    return;
-                }
-            }
-        }
-        if (_cfg.EnableDirectUDP && !string.IsNullOrWhiteSpace(_cfg.DirectUdpAdapterName))
-        {
-            var udpAdapters = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
-            bool udpAdapterExists = false;
-            foreach (var adapter in udpAdapters)
-            {
-                if (adapter.Name == _cfg.DirectUdpAdapterName && adapter.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
-                {
-                    udpAdapterExists = true;
-                    break;
-                }
-            }
-            if (!udpAdapterExists)
+            if (pre.DirectUdpAdapterMissing)
             {
                 ShowToast(CrimsonX.Localization.AppStrings.ToastDirectUdpAdapterFallback);
                 _cfg.DirectUdpAdapterName = "";
@@ -772,7 +769,7 @@ public partial class MainWindow
                 RequestConfigSave();
             }
         }
-        if (guard != OfflineGuard.Skip && !CrimsonX.Services.ConnectivityService.HasUsableConnection())
+        if (guard != OfflineGuard.Skip && !pre.HasUsableConnection)
         {
             if (guard == OfflineGuard.AbortIfOffline)
             {
@@ -880,7 +877,11 @@ public partial class MainWindow
         => ex is OperationCanceledException or TaskCanceledException
            || (_pipelineCts?.IsCancellationRequested ?? false);
 
-    private const int RestartExitNodeTimeoutSeconds = 30;
+    private const int RestartExitNodeTimeoutSeconds = 20;
+
+    private bool _exitNodeDroppedOnRestart;
+
+    internal bool ExitNodeDroppedOnLastRestart => _exitNodeDroppedOnRestart;
 
     private readonly System.Threading.SemaphoreSlim _singBoxRestartLock = new System.Threading.SemaphoreSlim(1, 1);
 
@@ -894,6 +895,7 @@ public partial class MainWindow
 
     private void StartTunnelWatch()
     {
+        _ = CrimsonX.Services.Proton.ProtonAutoSync.AfterConnectAsync(_cfg);
         StopTunnelWatch();
         var cts = new CancellationTokenSource();
         _tunnelWatchCts = cts;
@@ -1136,6 +1138,7 @@ public partial class MainWindow
         int? spawnedPid = null;
         try
         {
+            _exitNodeDroppedOnRestart = false;
             CrimsonX.Services.ExitNodeChain.SetChainActive(false);
             int? previous = _sbPid;
             _sbPid = null;
@@ -1204,7 +1207,6 @@ public partial class MainWindow
             if (await AwaitExitNodeEstablishedAsync(process, ct, timeoutSeconds))
             {
                 CrimsonX.Services.ExitNodeChain.SetChainActive(true);
-                Dispatcher.UIThread.Post(() => StartGeoPing());
                 return true;
             }
             if (ct.IsCancellationRequested)
@@ -1236,6 +1238,34 @@ public partial class MainWindow
             if (retry == null) return false;
             _sbPid = retry.Id;
             spawnedPid = retry.Id;
+            try { await Task.Delay(350, ct); }
+            catch (OperationCanceledException)
+            {
+                try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(retry.Id); } catch { }
+                _sbPid = null;
+                spawnedPid = null;
+                return false;
+            }
+            if (HasExited(retry))
+            {
+                CrimsonX.Services.SimpleLogger.Log(
+                    $"[ExitNode] the entry-only instance exited right after start (code {ExitCodeOf(retry)}); see the [sing-box.exe] lines above.");
+                try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(retry.Id); } catch { }
+                _sbPid = null;
+                spawnedPid = null;
+                return false;
+            }
+            bool retryControllerReady = await Task.Run(() =>
+                ControllerIsListening(CrimsonX.Services.SingboxClashApi.Controller, 12000, retry), ct);
+            if (!retryControllerReady && HasExited(retry))
+            {
+                CrimsonX.Services.SimpleLogger.Log(
+                    $"[ExitNode] the entry-only instance exited before its clash controller answered (code {ExitCodeOf(retry)}); see the [sing-box.exe] lines above.");
+                _sbPid = null;
+                spawnedPid = null;
+                return false;
+            }
+            _exitNodeDroppedOnRestart = true;
             CrimsonX.Services.SimpleLogger.Log(
                 $"[ExitNode] The exit node was dropped; proxied traffic is back on xray 127.0.0.1:{CrimsonX.Services.ExitNodeChain.ActivePort}.");
             Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastExitNodeFailed, ToastKind.Error));
@@ -1265,7 +1295,8 @@ public partial class MainWindow
 
     private async Task AwaitRuleTunnelsEstablishedAsync(CancellationToken ct)
     {
-        var targets = CrimsonX.Services.AppRulesSingboxBuilder.CollectTunnelTargets(_cfg);
+        var targets = await Task.Run(
+            () => CrimsonX.Services.AppRulesSingboxBuilder.CollectTunnelTargets(_cfg), ct).ConfigureAwait(false);
         if (targets.Count == 0) return;
         var pending = new List<CrimsonX.Services.TunnelTarget>(targets);
         var missingSince = new Dictionary<CrimsonX.Services.TunnelTarget, DateTime>();
@@ -1294,7 +1325,7 @@ public partial class MainWindow
                     continue;
                 }
                 missingSince.Remove(target);
-                var probe = await CrimsonX.Services.TunnelHopProbe.ProbeAsync(port.Value, 4000, ct);
+                var probe = await CrimsonX.Services.TunnelHopProbe.ProbeAsync(port.Value, 4000, ct).ConfigureAwait(false);
                 if (!probe.Ok) continue;
                 CrimsonX.Services.SimpleLogger.Log(
                     $"[AppRules] established '{target.Parsed?.Label}' via 127.0.0.1:{port.Value} using {probe.Target} after " +
@@ -1307,7 +1338,7 @@ public partial class MainWindow
                 lastToast = DateTime.UtcNow;
                 Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastStillConnecting));
             }
-            try { await Task.Delay(750, ct); }
+            try { await Task.Delay(750, ct).ConfigureAwait(false); }
             catch { break; }
         }
     }
@@ -1323,6 +1354,8 @@ public partial class MainWindow
         SetConnectButtonProgress(ConnectProgress.Discovery);
         try
         {
+            if (!DummyXrayActive && CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg))
+                await PrepareExitNodeCredentialsAsync();
             var runtimeConfig = DummyXrayActive ? _cfg.CreateDummyRuntimeConfig() : null;
             bool ok = await StartOrRestartSingBoxVerifiedAsync(
                 killRunning: true, RestartExitNodeTimeoutSeconds, ct, runtimeConfig);
@@ -1402,7 +1435,7 @@ public partial class MainWindow
                 {
                     await Task.Delay(1500).ConfigureAwait(false);
                     if (_state.IsConnected)
-                        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => StartGeoPing());
+                        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => StartGeoPing(warmUp: true));
                 }
                 catch { }
             });
@@ -1416,6 +1449,11 @@ public partial class MainWindow
 
     private async Task RestartExitSingBoxForXrayAsync()
     {
+        if (CrimsonX.Services.Proton.ProtonExitSource.IsSelected(_cfg))
+        {
+            try { await CrimsonX.Services.Proton.ProtonExitSource.EnsureExitAsync(_cfg, System.Threading.CancellationToken.None); }
+            catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+        }
         if (CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg))
         {
             await StartOrRestartSingBoxVerifiedAsync(

@@ -78,6 +78,14 @@ public partial class MainWindow : Window
         CrimsonX.Services.BackgroundTask.Run("engine report", () => CrimsonX.Services.EngineReport.AnnounceAsync(_cfg));
         CrimsonX.Services.BackgroundTask.Run("country exit feed", () => RefreshCountryExitFeedAsync());
         CrimsonX.Services.BackgroundTask.Run("dns heal", () => CrimsonX.Services.SystemDnsService.HealFromDiskAsync());
+        CrimsonX.Services.BackgroundTask.Run("warm caches", () => Task.Run(() =>
+        {
+            try
+            {
+                CrimsonX.Services.AppRulesService.Load();
+            }
+            catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+        }));
         _startupSweep = Task.Run(() =>
         {
             try
@@ -115,11 +123,10 @@ public partial class MainWindow : Window
             SetGraphAnimationPaused(minimized || _cfg.PauseAllAnimations);
             if (!minimized) RedrawLastGraph();
         };
-        var lblVer = this.FindControl<global::Avalonia.Controls.TextBlock>("lblVersion");
-        if (lblVer != null) lblVer.Text = Services.UpdateService.AppVersion;
         ApplyTheme(_cfg.ThemeColor);
         _pollMode = _cfg.LastXrayMode ?? "Proxy Mode";
         ApplyLoadedSettings();
+        InitProfiles();
         InitTrayIcon();
         InitNetDiag();
         InitLogClearTimer();
@@ -151,6 +158,7 @@ public partial class MainWindow : Window
             this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.MigrateRulesOnStartup();
             ApplyStartupTab();
             StartUpdateCheck();
+            CrimsonX.Services.BackgroundTask.Run("proton guest", () => CrimsonX.Services.Proton.ProtonAutoSync.OnLaunchAsync(_cfg));
             if (_cfg.StartMinimized)
             {
                 WindowState = global::Avalonia.Controls.WindowState.Minimized;
@@ -228,9 +236,11 @@ public partial class MainWindow : Window
 
     private void CloseAllOverlays()
     {
+        Pages.ProfilesPage.Instance?.CloseColorPopup();
         Pages.SettingsPage.Instance?.ClosePopups();
         Controls.QuickSettingsPanel.Instance?.ClosePopups();
         navBar?.ClosePopups();
+        CloseProfilePopup();
         if (LightDismissOverlay != null) LightDismissOverlay.IsVisible = false;
     }
 
@@ -603,12 +613,12 @@ public partial class MainWindow : Window
         ApplyTitleBarName(_previousNav);
         CrimsonX.Pages.SettingsPage.Instance?.ApplyLanguage();
         this.FindControl<global::CrimsonX.Pages.UdpScannerPage>("pageUdpScanner")?.ApplyLanguage();
-        CrimsonX.Pages.ThemesPage.Instance?.ApplyLanguage();
         CrimsonX.Pages.AboutPage.Instance?.ApplyLanguage();
         this.FindControl<CrimsonX.Controls.QuickSettingsPanel>("quickSettings")?.ApplyLanguage();
         CrimsonX.Pages.SplitTunnelPage.Instance?.ApplyLanguage();
         this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.ApplyLanguage();
-        TextBlock? F(string name) => this.FindControl<TextBlock>(name);
+       CrimsonX.Pages.ProfilesPage.Instance?.ApplyLanguage();
+        UpdateProfilePicker();        TextBlock? F(string name) => this.FindControl<TextBlock>(name);
         var panTimerContent = this.FindControl<StackPanel>("panTimerContent");
         if (panTimerContent != null)
         {
@@ -619,13 +629,24 @@ public partial class MainWindow : Window
         AppStrings.Apply(F("lblConnectedTo"),   AppStrings.ConnectedTo);
         var lblD = F("lblDisconnected");
         if (lblD != null) lblD.Text = "00:00:00";
-        var lblLoc = F("lblCountryName");
-        if (lblLoc != null && (lblLoc.Text == "Disconnected" || lblLoc.Text == "منتظر اتصال" || string.IsNullOrWhiteSpace(lblLoc.Text)))
-            lblLoc.Text = AppStrings.StatusDisconnected;
+        static void ReapplyGeoText(TextBlock? lbl)
+        {
+            if (lbl == null) return;
+            string text = lbl.Text ?? "";
+            if (text.Length == 0 || text == "Disconnected" || text == "منتظر اتصال")
+                lbl.Text = AppStrings.StatusDisconnected;
+            else if (text == "Timeout" || text == "ناموفق")
+                lbl.Text = AppStrings.GeoTimeout;
+            else if (text == "Unknown" || text == "نامشخص")
+                lbl.Text = AppStrings.GeoUnknown;
+            else if (text == "Tracing..." || text == "در حال جستجو...")
+                lbl.Text = AppStrings.GeoTracing;
+        }
+        ReapplyGeoText(F("lblCountryName"));
+        ReapplyGeoText(F("lblPublicIp"));
         AppStrings.Apply(F("lblLocalPortLabel"), AppStrings.OpenLocalPort);
         AppStrings.Apply(F("lblLanPortLabel"), AppStrings.OpenLanPort);
         AppStrings.Apply(F("lblSessionLabel"),  AppStrings.SessionLabel);
-        AppStrings.Apply(F("lblStatusLabel"),   AppStrings.StatusLabel);
         AppStrings.Apply(F("lblLocationLabel"), AppStrings.LocationLabel);
         AppStrings.Apply(F("lblPublicIpLabel"), AppStrings.PublicIpLabel);
         AppStrings.Apply(F("lblPingLabel"),     AppStrings.PingLabel);
@@ -633,6 +654,7 @@ public partial class MainWindow : Window
         AppStrings.Apply(F("lblDownloadLabel"), AppStrings.DownloadLabel);
         AppStrings.Apply(F("lblUploadLabel"),   AppStrings.UploadLabel);
         UpdateStatusText();
+        UpdateTopStatusTip();
         var btnConn = this.FindControl<Button>("btnConnect");
         if (btnConn != null)
         {
@@ -659,7 +681,6 @@ public partial class MainWindow : Window
         ApplyTopBarPin(_previousNav);
         HookStatTileResize();
         Pages.AboutPage.Instance?.UpdateLocalization();
-        Pages.ThemesPage.Instance?.UpdateLocalization();
         if (_trayWidget != null)
             _trayWidget.ApplyLanguage(fa);
         UpdateLanPortUI();
@@ -743,7 +764,7 @@ public partial class MainWindow : Window
         // The radio's checked event is raised once the control is attached to the
         // visual tree; make the page selection explicit if that event was missed.
         var carousel = this.FindControl<global::Avalonia.Controls.Carousel>("MainCarousel");
-        if (carousel != null && carousel.SelectedIndex != 5)
+        if (carousel != null && _previousNav != "AppsGames")
             NavBar_NavChanged(navBar, "AppsGames");
     }
 
@@ -996,9 +1017,26 @@ public partial class MainWindow : Window
         }
         if (this.Resources.ContainsKey($"Theme{themeName}Brush"))
         {
-            this.Resources["ThemeCurrentBrush"] = this.Resources[$"Theme{themeName}Brush"];
+            var themeBrush = this.Resources[$"Theme{themeName}Brush"];
+            this.Resources["ThemeCurrentBrush"] = themeBrush;
+            if (themeBrush is global::Avalonia.Media.LinearGradientBrush gradient)
+            {
+                var stops = new global::Avalonia.Media.GradientStops();
+                foreach (var stop in gradient.GradientStops)
+                {
+                    var color = stop.Color;
+                    stops.Add(new global::Avalonia.Media.GradientStop(
+                        global::Avalonia.Media.Color.FromArgb((byte)System.Math.Round(color.A * 0.8), color.R, color.G, color.B),
+                        stop.Offset));
+                }
+                this.Resources["ThemeCurrentHighlightBrush"] = new global::Avalonia.Media.LinearGradientBrush
+                {
+                    StartPoint = gradient.StartPoint,
+                    EndPoint = gradient.EndPoint,
+                    GradientStops = stops
+                };
+            }
         }
-        this.FindControl<CrimsonX.Controls.NavigationBar>("navBar")?.ApplyTheme();
     }
 
         public void UpdateGlobalAnimations()
@@ -1034,6 +1072,10 @@ public partial class MainWindow : Window
 
     private string _previousNav = "Home";
 
+    private static readonly string[] TabOrder = { "Home", "SplitTunneling", "Profiles", "Settings", "About", "AppsGames", "UdpScanner" };
+
+    private static int TabIndexFor(string viewName) => Array.IndexOf(TabOrder, viewName);
+
     // ── Tab Navigation ──
 
     public void SetAdBlock(bool enabled)
@@ -1051,7 +1093,7 @@ public partial class MainWindow : Window
     private static string TitleBarNameFor(string viewName) => viewName switch
     {
         "SplitTunneling" => CrimsonX.Localization.AppStrings.NavSplitTunneling,
-        "Themes" => CrimsonX.Localization.AppStrings.NavThemes,
+        "Profiles" => CrimsonX.Localization.AppStrings.NavProfiles,
         "UdpScanner" => CrimsonX.Localization.AppStrings.UdpScannerTitle,
         "About" => CrimsonX.Localization.AppStrings.NavAbout,
         "AppsGames" => CrimsonX.Localization.AppStrings.NavAppsGames,
@@ -1069,44 +1111,39 @@ public partial class MainWindow : Window
     private void NavBar_NavChanged(object? sender, string viewName)
     {
         using var _busy = CrimsonX.Services.UiBusy.Scope("nav " + viewName);
+        CloseProfilePopup();
         _previousNav = viewName;
+        if (viewName != "Settings") CrimsonX.Pages.SettingsPage.Instance?.ReleaseTransientData();
+        if (viewName != "Profiles") CrimsonX.Pages.ProfilesPage.Instance?.ReleaseTransientData();
+        if (viewName != "AppsGames") this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.ReleaseTransientData();
         ApplyTitleBarName(viewName);
         ApplyTopBarPin(viewName);
         var carousel = this.FindControl<global::Avalonia.Controls.Carousel>("MainCarousel");
         if (carousel == null) return;
-        if (viewName == "Themes")
-        {
-            if (!this.Classes.Contains("themes-active")) this.Classes.Add("themes-active");
-        }
-        else
-        {
-            this.Classes.Remove("themes-active");
-        }
         switch (viewName)
         {
             case "Home":
-                carousel.SelectedIndex = 0;
                 this.FindControl<CrimsonX.Controls.QuickSettingsPanel>("quickSettings")?.SyncCustomConfigsView();
                 break;
-            case "SplitTunneling": carousel.SelectedIndex = 1; break;
             case "Settings":
-                carousel.SelectedIndex = 2;
                 CrimsonX.Pages.SettingsPage.Instance?.ShowSettingsPage();
                 break;
+            case "Profiles":
+                this.FindControl<global::CrimsonX.Pages.ProfilesPage>("pageProfiles")?.SyncFromService();
+                break;
             case "UdpScanner":
-                carousel.SelectedIndex = 6;
                 this.FindControl<CrimsonX.Pages.UdpScannerPage>("pageUdpScanner")?.OnEnter();
                 break;
-            case "Themes": carousel.SelectedIndex = 3; break;
-            case "About": carousel.SelectedIndex = 4; break;
-            case "AppsGames": carousel.SelectedIndex = 5; break;
         }
-        _homeTabActive = carousel.SelectedIndex == 0;
+        int tabIndex = TabIndexFor(viewName);
+        if (tabIndex >= 0) carousel.SelectedIndex = tabIndex;
+        bool onHomeTab = viewName == "Home";
+        _homeTabActive = onHomeTab;
         CrimsonX.Controls.AnimatedBackground.Instance?.SetHomeTabActive(_homeTabActive);
         var panTabDarken = this.FindControl<global::Avalonia.Controls.Border>("panTabDarken");
         if (panTabDarken != null)
         {
-            panTabDarken.Opacity = carousel.SelectedIndex >= 1 ? 1 : 0;
+            panTabDarken.Opacity = onHomeTab ? 0 : 1;
         }
         RepositionVisibleToast();
         if (viewName == "AppsGames")

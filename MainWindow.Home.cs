@@ -65,6 +65,17 @@ public partial class MainWindow
         _uiStallTimer.Start();
     }
 
+    internal void SyncDebugDiagnostics(bool enabled)
+    {
+        if (enabled)
+        {
+            StartUiStallWatch();
+            return;
+        }
+        _uiStallTimer?.Stop();
+        _uiStallTimer = null;
+    }
+
     internal void InitLogClearTimer()
     {
         _logClearTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(2) };
@@ -115,6 +126,7 @@ public partial class MainWindow
             _statusTargetPercent = percent;
             UpdateStatusText();
         };
+        StartUiStallWatch();
         _session.ElapsedTimeUpdated += elapsed =>
             Dispatcher.UIThread.Post(() =>
             {
@@ -124,8 +136,9 @@ public partial class MainWindow
             });
     }
 
-    private void StartGeoPing()
+    private void StartGeoPing(bool warmUp = false)
     {
+        if (!_state.IsConnected) return;
         _state.IsGeoTracing = true;
         var lblCountry = this.FindControl<TextBlock>("lblCountryName");
         var lblPing    = this.FindControl<TextBlock>("lblPing");
@@ -135,7 +148,7 @@ public partial class MainWindow
         if (lblPublicIp != null) lblPublicIp.Text = CrimsonX.Localization.AppStrings.GeoTracing;
         _exitIpFull = "";
         SetPublicIpTip("");
-        _netDiag.StartGeoTrace();
+        _netDiag.StartGeoTrace(warmUp);
         StartGeoWatchdog();
     }
 
@@ -144,7 +157,7 @@ public partial class MainWindow
     private void StartGeoWatchdog()
     {
         StopGeoWatchdog();
-        var timer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(25) };
+        var timer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         timer.Tick += (_, _) =>
         {
             StopGeoWatchdog();
@@ -205,18 +218,15 @@ public partial class MainWindow
             {
                 country = CrimsonX.Localization.GeoTranslation.GetCountryFa(result.CountryCode, country);
             }
+            string timeout = CrimsonX.Localization.AppStrings.GeoTimeout;
             string displayName = string.IsNullOrWhiteSpace(country)
-                ? (result.PingMs == 0
-                    ? CrimsonX.Localization.AppStrings.GeoTimeout
-                    : CrimsonX.Localization.AppStrings.StatusDisconnected)
+                ? (string.IsNullOrWhiteSpace(result.Ip)
+                    ? timeout
+                    : CrimsonX.Localization.AppStrings.GeoUnknown)
                 : country;
             if (lblCountry != null) lblCountry.Text = displayName;
             if (lblPing    != null) lblPing.Text    = result.PingMs > 0 ? $"{result.PingMs}ms" : "0 ms";
-            string ipText = string.IsNullOrWhiteSpace(result.Ip)
-                ? (result.PingMs == 0
-                    ? CrimsonX.Localization.AppStrings.GeoTimeout
-                    : CrimsonX.Localization.AppStrings.StatusDisconnected)
-                : result.Ip;
+            string ipText = string.IsNullOrWhiteSpace(result.Ip) ? timeout : result.Ip;
             _exitIpFull = System.Net.IPAddress.TryParse(ipText, out _) ? ipText : "";
             if (lblPublicIp != null) lblPublicIp.Text = CrimsonX.Services.IpDisplay.ForTile(ipText);
             SetPublicIpTip(_exitIpFull);
@@ -225,24 +235,48 @@ public partial class MainWindow
 
     // Status Readout
 
-    private global::Avalonia.Controls.TextBlock? _statusValue;
+    private static readonly string[] PercentTexts = BuildPercentTexts();
+
+    private static string[] BuildPercentTexts()
+    {
+        var labels = new string[101];
+        for (int i = 0; i <= 100; i++) labels[i] = i + "%";
+        return labels;
+    }
+
+    private static readonly IBrush TopStatusIdle = new SolidColorBrush(Color.Parse("#A0AEC0"));
+    private static readonly IBrush TopStatusConnected = new SolidColorBrush(Color.Parse("#68D391"));
+    private static readonly IBrush TopStatusConnecting = new SolidColorBrush(Color.Parse("#DD6B20"));
+    private static readonly IBrush TopStatusTrack = new SolidColorBrush(Color.Parse("#2AFFFFFF"));
+    private readonly global::Avalonia.Media.ScaleTransform _topStatusScale = new(1, 1);
+    private global::Avalonia.Controls.Button? _topStatusButton;
+    private CrimsonX.Controls.ProgressRing? _topStatusRing;
+    private global::Avalonia.Controls.Shapes.Rectangle? _topStatusDot;
+    private global::Avalonia.Controls.TextBlock? _topStatusTipText;
+    private CrimsonX.Services.StatusKind _topStatusPhase = CrimsonX.Services.StatusKind.Idle;
+    private double _topStatusValue = -1;
+    private bool _topStatusReady;
+    private bool _topStatusPressed;
     private global::Avalonia.Threading.DispatcherTimer? _statusTimer;
     private int _statusTargetPercent = -1;
     private double _statusShownPercent = -1;
+    private int _statusShownInt = -1;
     private CrimsonX.Services.StatusKind _statusPhase = CrimsonX.Services.StatusKind.Idle;
 
     private void UpdateStatusText()
     {
-        _statusValue ??= this.FindControl<global::Avalonia.Controls.TextBlock>("lblStatusValue");
-        if (_statusValue == null) return;
+        using var _busy = CrimsonX.Services.UiBusy.Scope("status readout");
+        _topStatusRing ??= this.FindControl<CrimsonX.Controls.ProgressRing>("ringTopStatus");
+        if (_topStatusRing == null) return;
         var phase = CrimsonX.Services.ConnectPhaseUi.Status(_state.IsConnected, _state.IsEngineRunning, _state.IsReconnecting);
         if (phase != _statusPhase)
         {
             _statusPhase = phase;
+            _statusShownInt = -1;
             if (phase == CrimsonX.Services.StatusKind.ComingUp)
             {
                 _statusShownPercent = 0;
-                _statusValue.Text = "0%";
+                _statusShownInt = 0;
             }
         }
         switch (phase)
@@ -250,15 +284,12 @@ public partial class MainWindow
             case CrimsonX.Services.StatusKind.ComingUp:
                 StartStatusTimer();
                 break;
-            case CrimsonX.Services.StatusKind.Connected:
-                StopStatusTimer();
-                _statusValue.Text = CrimsonX.Localization.AppStrings.StatusConnectedWord;
-                break;
             default:
                 StopStatusTimer();
-                _statusValue.Text = CrimsonX.Localization.AppStrings.StatusOffline;
+                _statusShownInt = -1;
                 break;
         }
+        PaintTopStatus(phase, phase == CrimsonX.Services.StatusKind.ComingUp ? _statusShownPercent : 100);
     }
 
     private void StartStatusTimer()
@@ -267,7 +298,7 @@ public partial class MainWindow
         {
             double target = System.Math.Clamp(_statusTargetPercent, 0, 100);
             _statusShownPercent = target;
-            if (_statusValue != null) _statusValue.Text = ((int)System.Math.Round(target)) + "%";
+            SetStatusPercent(target);
             return;
         }
         if (_statusTimer == null)
@@ -285,19 +316,109 @@ public partial class MainWindow
 
     private void TickStatusText()
     {
-        if (_statusValue == null) return;
+        using var _busy = CrimsonX.Services.UiBusy.Scope("status tick");
         double target = System.Math.Clamp(_statusTargetPercent, 0, 100);
         if (CrimsonX.Helpers.MotionService.IsPaused)
         {
             _statusShownPercent = target;
-            _statusValue.Text = ((int)System.Math.Round(target)) + "%";
+            SetStatusPercent(target);
             StopStatusTimer();
             return;
         }
         _statusShownPercent = CrimsonX.Services.ConnectPhaseUi.Approach(_statusShownPercent, target);
-        _statusValue.Text = ((int)System.Math.Round(_statusShownPercent)) + "%";
+        SetStatusPercent(_statusShownPercent);
         if (_statusPhase != CrimsonX.Services.StatusKind.ComingUp || System.Math.Abs(_statusShownPercent - target) < 0.5)
             StopStatusTimer();
+    }
+
+    private void SetStatusPercent(double value)
+    {
+        int rounded = (int)System.Math.Round(System.Math.Clamp(value, 0, 100));
+        if (rounded == _statusShownInt) return;
+        _statusShownInt = rounded;
+        PaintTopStatus(_statusPhase, rounded);
+    }
+
+    private void PaintTopStatus(CrimsonX.Services.StatusKind phase, double percent)
+    {
+        double fraction = phase == CrimsonX.Services.StatusKind.ComingUp ? System.Math.Clamp(percent / 100.0, 0, 1) : 1.0;
+        if (_topStatusReady && phase == _topStatusPhase && System.Math.Abs(fraction - _topStatusValue) < 0.0001) return;
+        _topStatusReady = true;
+        _topStatusPhase = phase;
+        _topStatusValue = fraction;
+        _topStatusRing ??= this.FindControl<CrimsonX.Controls.ProgressRing>("ringTopStatus");
+        _topStatusDot ??= this.FindControl<global::Avalonia.Controls.Shapes.Rectangle>("dotTopStatus");
+        if (_topStatusRing != null && _topStatusDot != null)
+        {
+            IBrush state;
+            switch (phase)
+            {
+                case CrimsonX.Services.StatusKind.Connected:
+                    state = TopStatusConnected;
+                    _topStatusRing.TrackBrush = null;
+                    _topStatusRing.Value = 1;
+                    break;
+                case CrimsonX.Services.StatusKind.ComingUp:
+                    state = TopStatusConnecting;
+                    _topStatusRing.TrackBrush = TopStatusTrack;
+                    _topStatusRing.Value = fraction;
+                    break;
+                default:
+                    state = TopStatusIdle;
+                    _topStatusRing.TrackBrush = null;
+                    _topStatusRing.Value = 1;
+                    break;
+            }
+            _topStatusRing.RingBrush = state;
+            _topStatusDot.Fill = state;
+        }
+        UpdateTopStatusTip();
+    }
+
+    private void UpdateTopStatusTip()
+    {
+        _topStatusButton ??= this.FindControl<global::Avalonia.Controls.Button>("btnTopStatus");
+        if (_topStatusButton == null) return;
+        string tip = _topStatusPhase switch
+        {
+            CrimsonX.Services.StatusKind.Connected => CrimsonX.Localization.AppStrings.StatusConnected,
+            CrimsonX.Services.StatusKind.ComingUp => CrimsonX.Localization.AppStrings.StatusConnecting + " " + System.Math.Max(0, _statusShownInt) + "%",
+            _ => CrimsonX.Localization.AppStrings.StatusOffline.ToUpperInvariant()
+        };
+        if (_topStatusTipText == null)
+        {
+            _topStatusTipText = CrimsonX.Localization.AppStrings.ToolTipText(tip);
+            global::Avalonia.Controls.ToolTip.SetTip(_topStatusButton, _topStatusTipText);
+            return;
+        }
+        if (string.Equals(_topStatusTipText.Text, tip, System.StringComparison.Ordinal)) return;
+        _topStatusTipText.Text = tip;
+        CrimsonX.Localization.AppStrings.StyleToolTipText(_topStatusTipText);
+    }
+
+    private void TopStatus_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+        => ConnectDisconnect();
+
+    private void TopStatus_Pressed(object? sender, global::Avalonia.Input.PointerPressedEventArgs e)
+        => SetTopStatusPressed(true);
+
+    private void TopStatus_Released(object? sender, global::Avalonia.Input.PointerReleasedEventArgs e)
+        => SetTopStatusPressed(false);
+
+    private void TopStatus_CaptureLost(object? sender, global::Avalonia.Input.PointerCaptureLostEventArgs e)
+        => SetTopStatusPressed(false);
+
+    private void SetTopStatusPressed(bool pressed)
+    {
+        if (_topStatusPressed == pressed) return;
+        _topStatusPressed = pressed;
+        _topStatusButton ??= this.FindControl<global::Avalonia.Controls.Button>("btnTopStatus");
+        if (_topStatusButton == null) return;
+        double scale = pressed ? 0.92 : 1.0;
+        _topStatusScale.ScaleX = scale;
+        _topStatusScale.ScaleY = scale;
+        _topStatusButton.RenderTransform = pressed ? _topStatusScale : null;
+        _topStatusButton.Opacity = pressed ? 0.85 : 1.0;
     }
 
     // Stats Polling & Live Graph
@@ -342,6 +463,8 @@ public partial class MainWindow
     private global::Avalonia.Threading.DispatcherTimer? _graphAnimTimer;
     private global::Avalonia.Threading.DispatcherTimer? _sparkHideTimer;
     private bool _sparkFoldWanted;
+    private bool _sparkWanted;
+    private bool _readoutCompact;
     private bool _graphAnimationPaused;
     private bool _homeTabActive = true;
     private const bool GraphSlideEnabled = true;
@@ -354,6 +477,7 @@ public partial class MainWindow
 
     private void DrawGraph(double[] upHistory, double[] dnHistory)
     {
+        if (_readoutCompact) return;
         if (_graphDownload == null)
         {
             _graphDownload     = this.FindControl<global::Avalonia.Controls.Shapes.Path>("graphDownload");
@@ -446,9 +570,16 @@ public partial class MainWindow
 
     internal void SetSparklinesVisible(bool show)
     {
+        _sparkWanted = show;
+        ApplySparkFold();
+    }
+
+    private void ApplySparkFold()
+    {
         var dn = this.FindControl<global::Avalonia.Controls.Button>("cellSparkDn");
         var up = this.FindControl<global::Avalonia.Controls.Button>("cellSparkUp");
         if (dn == null || up == null) return;
+        bool show = _sparkWanted && !_readoutCompact;
         _sparkFoldWanted = !show;
         _sparkHideTimer?.Stop();
         if (show)
@@ -465,6 +596,7 @@ public partial class MainWindow
         }
         dn.Width = 0;
         up.Width = 0;
+        if (!dn.IsVisible && !up.IsVisible) return;
         if (CrimsonX.Helpers.MotionService.IsPaused)
         {
             OnSparkHideTick(null, EventArgs.Empty);
@@ -486,14 +618,110 @@ public partial class MainWindow
         if (up != null) up.IsVisible = false;
     }
 
-    // ── The two readout tiles an invisible ghost holds open ──
+    // ── The readout bar folded down over Settings ──
+
+    private static readonly string[] FoldTiles = { "btnTopSession", "btnTopTotal" };
+
+    private const double SettingsReadoutTrim = 20;
+
+    private readonly System.Collections.Generic.Dictionary<string, double> _foldTileWidth = new(StringComparer.Ordinal);
+    private global::Avalonia.Threading.DispatcherTimer? _foldSettleTimer;
+
+    internal void SetReadoutCompact(bool compact)
+    {
+        if (_readoutCompact == compact) return;
+        _readoutCompact = compact;
+        foreach (string name in FoldTiles) FoldReadoutTile(name, compact);
+        ApplySparkFold();
+        if (compact)
+        {
+            _graphAnimTimer?.Stop();
+            return;
+        }
+        RedrawLastGraph();
+    }
+
+    private void FoldReadoutTile(string name, bool folded)
+    {
+        var tile = this.FindControl<global::Avalonia.Controls.Button>(name);
+        if (tile == null) return;
+        bool paused = CrimsonX.Helpers.MotionService.IsPaused;
+        if (folded)
+        {
+            double width = double.IsNaN(tile.Width) ? tile.Bounds.Width : tile.Width;
+            if (width <= 0) width = tile.DesiredSize.Width;
+            if (width <= 0 && !_foldTileWidth.TryGetValue(name, out width)) width = 0;
+            if (width > 0) _foldTileWidth[name] = width;
+            if (paused)
+            {
+                SetFoldWidth(tile, 0);
+                tile.IsVisible = false;
+                return;
+            }
+            if (width > 0)
+            {
+                SetFoldWidth(tile, width);
+                tile.Width = 0;
+            }
+            else
+            {
+                SetFoldWidth(tile, 0);
+            }
+        }
+        else
+        {
+            if (double.IsNaN(tile.Width)) return;
+            tile.IsVisible = true;
+            if (paused || !_foldTileWidth.TryGetValue(name, out double width) || width <= 0)
+            {
+                SetFoldWidth(tile, double.NaN);
+                return;
+            }
+            tile.Width = width;
+        }
+        StartFoldSettleTimer();
+    }
+
+    private static void SetFoldWidth(global::Avalonia.Controls.Button tile, double width)
+    {
+        var transitions = tile.Transitions;
+        tile.Transitions = null;
+        tile.Width = width;
+        tile.Transitions = transitions;
+    }
+
+    private void StartFoldSettleTimer()
+    {
+        _foldSettleTimer ??= new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
+        _foldSettleTimer.Tick -= OnFoldSettleTick;
+        _foldSettleTimer.Tick += OnFoldSettleTick;
+        _foldSettleTimer.Stop();
+        _foldSettleTimer.Start();
+    }
+
+    private void OnFoldSettleTick(object? sender, EventArgs e)
+    {
+        _foldSettleTimer?.Stop();
+        foreach (string name in FoldTiles)
+        {
+            var tile = this.FindControl<global::Avalonia.Controls.Button>(name);
+            if (tile == null) continue;
+            if (_readoutCompact)
+            {
+                if (tile.Width <= 0) tile.IsVisible = false;
+                continue;
+            }
+            if (!double.IsNaN(tile.Width)) SetFoldWidth(tile, double.NaN);
+        }
+    }
+
+    // ── The readout tile an invisible ghost holds open ──
 
     private readonly System.Collections.Generic.Dictionary<string, double> _readoutGhostWidth = new(StringComparer.Ordinal);
 
     internal void SetReadoutTilesGrown(bool grown)
     {
         using var _busy = CrimsonX.Services.UiBusy.Scope("readout fold");
-        GrowReadoutGhost("lblStatusGhost", grown);
         GrowReadoutGhost("lblUploadGhost", grown);
     }
 
@@ -530,13 +758,18 @@ public partial class MainWindow
         if (bar == null) return;
         HookReadoutResize(bar);
         bool pinned = _cfg?.PinTopBar ?? false;
-        string host = pinned && viewName is "SplitTunneling" or "Themes" or "UdpScanner" or "About"
+        bool settings = pinned && viewName == "Settings";
+        string host = pinned && viewName is "SplitTunneling" or "UdpScanner" or "About" or "Settings" or "Profiles"
             ? ReadoutHostTabs
             : "";
         MoveReadoutBar(bar, host.Length > 0 ? ReadoutHost(host) : null);
+        DockReadoutBar(bar, settings);
         ApplyAboutReadoutInset(pinned && viewName == "About");
         ApplySplitReadoutInset(pinned && viewName == "SplitTunneling");
         ApplyUdpReadoutInset(pinned && viewName == "UdpScanner");
+        ApplyProfilesReadoutInset(pinned && viewName == "Profiles");
+        ApplySettingsReadoutInset(settings);
+        SetReadoutCompact(settings);
         PaintTopBarPin();
     }
 
@@ -549,6 +782,22 @@ public partial class MainWindow
         target.Children.Add(bar);
     }
 
+    private void DockReadoutBar(global::Avalonia.Controls.StackPanel bar, bool bottom)
+    {
+        var host = ReadoutHost(ReadoutHostTabs);
+        if (host != null)
+        {
+            var alignment = bottom
+                ? global::Avalonia.Layout.VerticalAlignment.Bottom
+                : global::Avalonia.Layout.VerticalAlignment.Top;
+            if (host.VerticalAlignment != alignment) host.VerticalAlignment = alignment;
+        }
+        var margin = bottom
+            ? new global::Avalonia.Thickness(0, 0, 0, 10)
+            : new global::Avalonia.Thickness(0, 10, 0, 0);
+        if (bar.Margin != margin) bar.Margin = margin;
+    }
+
     private global::Avalonia.Controls.Panel? ReadoutHost(string name)
         => this.FindControl<global::Avalonia.Controls.Panel>(name);
 
@@ -557,7 +806,7 @@ public partial class MainWindow
         var bar = this.FindControl<global::Avalonia.Controls.StackPanel>("panReadouts");
         if (bar == null) return 0;
         double height = bar.Bounds.Height > 0 ? bar.Bounds.Height : bar.DesiredSize.Height;
-        return height > 0 ? height + bar.Margin.Top : 0;
+        return height > 0 ? height + bar.Margin.Top + bar.Margin.Bottom : 0;
     }
 
     private void ApplyAboutReadoutInset(bool on)
@@ -576,12 +825,25 @@ public partial class MainWindow
         this.FindControl<CrimsonX.Pages.UdpScannerPage>("pageUdpScanner")?.SetReadoutInset(on ? ReadoutBarHeight() : 0);
     }
 
+    private void ApplySettingsReadoutInset(bool on)
+    {
+        double inset = on ? Math.Max(0, ReadoutBarHeight() - SettingsReadoutTrim) : 0;
+        CrimsonX.Pages.SettingsPage.Instance?.SetReadoutInset(inset);
+    }
+
+    private void ApplyProfilesReadoutInset(bool on)
+    {
+        this.FindControl<CrimsonX.Pages.ProfilesPage>("pageProfiles")?.SetReadoutInset(on ? ReadoutBarHeight() : 0);
+    }
+
     private void ReapplyReadoutInset()
     {
         bool pinned = _cfg?.PinTopBar ?? false;
         if (_previousNav == "About") ApplyAboutReadoutInset(pinned);
         if (_previousNav == "SplitTunneling") ApplySplitReadoutInset(pinned);
         if (_previousNav == "UdpScanner") ApplyUdpReadoutInset(pinned);
+        if (_previousNav == "Profiles") ApplyProfilesReadoutInset(pinned);
+        if (_previousNav == "Settings") ApplySettingsReadoutInset(pinned);
     }
 
     private void PaintTopBarPin()

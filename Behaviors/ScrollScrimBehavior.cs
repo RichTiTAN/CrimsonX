@@ -29,6 +29,12 @@ namespace CrimsonX.Behaviors
         public static bool GetIsEnabled(AvaloniaObject element) => element.GetValue(IsEnabledProperty);
         public static void SetIsEnabled(AvaloniaObject element, bool value) => element.SetValue(IsEnabledProperty, value);
 
+        public static readonly AttachedProperty<bool> FadeTopProperty =
+            AvaloniaProperty.RegisterAttached<ScrollViewer, bool>("FadeTop", typeof(ScrollScrimBehavior), true);
+
+        public static bool GetFadeTop(AvaloniaObject element) => element.GetValue(FadeTopProperty);
+        public static void SetFadeTop(AvaloniaObject element, bool value) => element.SetValue(FadeTopProperty, value);
+
         public static readonly AttachedProperty<double> TopInsetProperty =
             AvaloniaProperty.RegisterAttached<ScrollViewer, double>("TopInset", typeof(ScrollScrimBehavior), 0d);
 
@@ -38,6 +44,7 @@ namespace CrimsonX.Behaviors
         static ScrollScrimBehavior()
         {
             IsEnabledProperty.Changed.AddClassHandler<ScrollViewer>(OnIsEnabledChanged);
+            FadeTopProperty.Changed.AddClassHandler<ScrollViewer>((scroller, _) => Apply(scroller));
             TopInsetProperty.Changed.AddClassHandler<ScrollViewer>((scroller, _) => Apply(scroller));
         }
 
@@ -70,8 +77,9 @@ namespace CrimsonX.Behaviors
 
         private static void Apply(ScrollViewer scroller)
         {
-            bool topBand = scroller.Offset.Y > 0.5;
-            double insetFraction = InsetFraction(scroller.Bounds.Height, GetTopInset(scroller));
+            bool fadeTop = GetFadeTop(scroller);
+            bool topBand = fadeTop && scroller.Offset.Y > 0.5;
+            double insetFraction = topBand ? InsetFraction(scroller.Bounds.Height, GetTopInset(scroller)) : 0;
             if (MaskStates.TryGetValue(scroller, out var last)
                 && last.Top == topBand
                 && Math.Abs(last.Inset - insetFraction) < 0.001)

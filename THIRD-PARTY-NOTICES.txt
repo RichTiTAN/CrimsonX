@@ -29,6 +29,7 @@ amnezia-box (Amnezia's sing-box fork, AmneziaWG support)
   Licence: GNU General Public License v3.0 with an additional naming condition
   Licence text: Licenses\amnezia-box-LICENSE.txt
   Source: https://github.com/amnezia-vpn/amnezia-box
+  CrimsonX fork: https://github.com/RichTiTAN/amnezia-box
 
 Aether (Cloudflare WARP client) and its bundled components
   Component: aether.exe (Data\aether\aether.exe)
@@ -37,11 +38,20 @@ Aether (Cloudflare WARP client) and its bundled components
   Licence texts and third-party notices: Licenses\Aether
   Source: https://github.com/CluvexStudio/Aether
 
+usque (Cloudflare WARP MASQUE client, headless engine)
+  Component: usque-headless.exe (Data\usque\usque-headless.exe)
+  Licence: MIT
+  Included components: BoringSSL and BoringTun (BSD-3-Clause), quiche (BSD-2-Clause)
+  Licence text: Licenses\usque-MIT.txt
+  Source: https://github.com/GeorgeXie2333/usque-app
+  CrimsonX fork: https://github.com/RichTiTAN/usque-headless
+
 crimsonipsec (IKEv2 engine)
   Component: crimsonipsec.exe (Data\ipsec\crimsonipsec.exe)
   Licence: MIT, built from go-ipsec by n0madic
   Licence text and notices: Licenses\crimsonipsec-THIRD-PARTY-NOTICES.txt
   Source: https://github.com/n0madic/go-ipsec
+  CrimsonX fork: https://github.com/RichTiTAN/crimsonipsec
 
 Avalonia UI
   Licence: MIT
@@ -61,5 +71,11 @@ Newtonsoft.Json
   Licence text: Licenses\dotnet-runtime-MIT.txt
   Source: https://github.com/dotnet/runtime
 
+Proton VPN mark (Assets\Proton\proton-vpn.webp)
+  Source: https://github.com/homarr-labs/dashboard-icons (webp/proton-vpn.webp)
+  The Proton name and logo are trademarks of Proton AG. The mark is bundled only to
+  label the locations that Proton provides, next to those rows in the location lists.
+
 The corresponding source of the GPL, AGPL and MPL components is available from
-the upstream projects listed above.
+the upstream projects listed above, and for modified components from the
+CrimsonX forks listed above.
