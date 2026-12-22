@@ -183,7 +183,7 @@
                               behaviors:SmoothScrollBehavior.Step="85"
                               behaviors:ScrollScrimBehavior.IsEnabled="True">
                     <Grid x:Name="panProfilesCenter">
-                    <StackPanel x:Name="panProfilesStack" Spacing="4" Margin="0,0,16,0" VerticalAlignment="Center">
+                    <StackPanel x:Name="panProfilesStack" Spacing="4" Margin="0,0,16,16" VerticalAlignment="Center">
 
                         <ItemsControl x:Name="lstProfiles">
                             <ItemsControl.ItemsPanel>

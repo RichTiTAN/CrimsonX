@@ -1217,6 +1217,21 @@ public partial class MainWindow
                 spawnedPid = null;
                 return false;
             }
+            if (CrimsonX.Services.Proton.ProtonExitSource.IsSelected(cfg))
+            {
+                CrimsonX.Services.SimpleLogger.Log("[Proton] the exit chain did not come up; refreshing the guest profile and retrying once.");
+                try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+                _sbPid = null;
+                spawnedPid = null;
+                await CrimsonX.Services.ExitNodeChain.WaitForProxyPortFreeAsync(2000);
+                if (await CrimsonX.Services.Proton.ProtonExitSource.RecoverGuestAsync(cfg, ct).ConfigureAwait(false)
+                    && await RetryProtonExitChainAsync(cfg, timeoutSeconds, ct).ConfigureAwait(false))
+                {
+                    CrimsonX.Services.ExitNodeChain.SetChainActive(true);
+                    return true;
+                }
+                if (ct.IsCancellationRequested) return false;
+            }
             if (!string.Equals(cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase))
             {
                 CrimsonX.Services.SimpleLogger.Log("[ExitNode] The chain did not come up; the proxy stays on xray.");
@@ -1291,6 +1306,34 @@ public partial class MainWindow
                 UpdateLanPortUI();
             });
         }
+    }
+
+    private async Task<bool> RetryProtonExitChainAsync(CrimsonX.Models.AppConfig cfg, int timeoutSeconds, CancellationToken ct)
+    {
+        if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir), ct)) return false;
+        var process = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir), ct);
+        if (process == null) return false;
+        _sbPid = process.Id;
+        try { await Task.Delay(350, ct); }
+        catch (OperationCanceledException)
+        {
+            try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+            _sbPid = null;
+            return false;
+        }
+        try
+        {
+            if (await AwaitExitNodeEstablishedAsync(process, ct, timeoutSeconds)) return true;
+        }
+        catch
+        {
+            try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+            _sbPid = null;
+            return false;
+        }
+        try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+        _sbPid = null;
+        return false;
     }
 
     private async Task AwaitRuleTunnelsEstablishedAsync(CancellationToken ct)

@@ -63,6 +63,16 @@ namespace CrimsonX.Pages
 
         private bool _readoutInsetHooked;
 
+        private bool _appsRendered;
+
+        private string _renderedAppSplit = "";
+
+        private int _renderedAppCount;
+
+        private int _appsGeneration;
+
+        private bool _insetApplyQueued;
+
         internal void SetReadoutInset(double barHeight)
         {
             _readoutInset = barHeight > 0 ? barHeight : 0;
@@ -96,8 +106,19 @@ namespace CrimsonX.Pages
             _splitContentPadding = content.Padding;
             scroller.ScrollChanged += (_, _) => ApplyReadoutInset();
             scroller.SizeChanged += (_, _) => ApplyReadoutInset();
-            scroller.LayoutUpdated += (_, _) => ApplyReadoutInset();
+            scroller.LayoutUpdated += (_, _) => QueueReadoutInsetApply();
             _readoutInsetHooked = true;
+        }
+
+        private void QueueReadoutInsetApply()
+        {
+            if (_insetApplyQueued) return;
+            _insetApplyQueued = true;
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                _insetApplyQueued = false;
+                ApplyReadoutInset();
+            }, global::Avalonia.Threading.DispatcherPriority.Background);
         }
 
     // ── Page Sync & Localization ──
@@ -292,59 +313,163 @@ namespace CrimsonX.Pages
                 if (txtSplitDomains.Text != _cfg.LastManualSplit) txtSplitDomains.Text = _cfg.LastManualSplit;
                 InitPanel(this.FindControl<Border>("panDomainsEdit")!, this.FindControl<Border>("panDomainsToggle")!, txtSplitDomains, this.FindControl<Button>("btnToggleDomains")!, this.FindControl<Border>("panDomainsBtns")!);
             }
-            AppItems.Clear();
-            string iconsPath = MainWindow.Instance.GetAppPath(@"Data\cache\icons.bin");
-            var iconCache = CrimsonX.Services.ConfigCache.LoadIconCache(iconsPath);
-            var apps = string.IsNullOrWhiteSpace(_cfg.LastAppSplit)
-                ? new System.Collections.Generic.List<string>()
-                : _cfg.LastAppSplit.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(a => a.Trim())
-                    .Where(a => a.Length > 0)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-            // Icons are owned by this list: drop entries for apps that are no longer in split tunneling.
-            var keepIcons = new System.Collections.Generic.HashSet<string>(apps, StringComparer.OrdinalIgnoreCase);
-            bool iconsChanged = false;
-            foreach (string key in iconCache.Keys.ToList())
+            string appsRaw = _cfg.LastAppSplit ?? "";
+            if (!_appsRendered || !string.Equals(_renderedAppSplit, appsRaw, StringComparison.Ordinal))
             {
-                if (keepIcons.Contains(key)) continue;
-                iconCache.Remove(key);
-                iconsChanged = true;
+                _appsRendered = true;
+                _renderedAppSplit = appsRaw;
+                var apps = ParseApps(appsRaw);
+                _renderedAppCount = apps.Count;
+                int generation = ++_appsGeneration;
+                _ = LoadAppItemsAsync(apps, generation);
             }
-            if (iconsChanged)
-                CrimsonX.Services.ConfigCache.SaveIconCache(iconsPath, iconCache);
-
-            foreach (var app in apps)
-            {
-                Avalonia.Media.Imaging.Bitmap? bmp = null;
-                if (iconCache.TryGetValue(app, out string base64) && !string.IsNullOrEmpty(base64))
-                {
-                    try
-                    {
-                        byte[] bytes = Convert.FromBase64String(base64);
-                        using (var ms = new System.IO.MemoryStream(bytes))
-                        {
-                            bmp = new Avalonia.Media.Imaging.Bitmap(ms);
-                        }
-                    }
-                    catch { }
-                }
-                AppItems.Add(new AppItem { ExeName = app, Icon = bmp });
-            }
-            bool hasApps = AppItems.Count > 0;
-            var panAppsGrid = this.FindControl<Border>("panAppsGrid");
-            if (panAppsGrid != null) panAppsGrid.IsVisible = hasApps;
-            var panAppsToggle = this.FindControl<Border>("panAppsToggle");
-            if (panAppsToggle != null) panAppsToggle.CornerRadius = hasApps ? new Avalonia.CornerRadius(4, 4, 0, 0) : new Avalonia.CornerRadius(4);
-            var btnAddApp = this.FindControl<Button>("btnAddApp");
-            if (btnAddApp != null) btnAddApp.CornerRadius = hasApps ? new Avalonia.CornerRadius(0, 3, 0, 0) : new Avalonia.CornerRadius(0, 3, 3, 0);
+            ApplyAppListChrome(_renderedAppCount > 0);
             var txtSplitBlock = this.FindControl<TextBox>("txtSplitBlock");
             if (txtSplitBlock != null)
             {
                 if (txtSplitBlock.Text != _cfg.LastBlockSplit) txtSplitBlock.Text = _cfg.LastBlockSplit;
                 InitPanel(this.FindControl<Border>("panBlockEdit")!, this.FindControl<Border>("panBlockToggle")!, txtSplitBlock, this.FindControl<Button>("btnToggleBlock")!, this.FindControl<Border>("panBlockBtns")!);
             }
+        }
+
+        private static System.Collections.Generic.List<string> ParseApps(string? raw)
+            => string.IsNullOrWhiteSpace(raw)
+                ? new System.Collections.Generic.List<string>()
+                : raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                     .Select(a => a.Trim())
+                     .Where(a => a.Length > 0)
+                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                     .ToList();
+
+        private void ApplyAppListChrome(bool hasApps)
+        {
+            var panAppsGrid = this.FindControl<Border>("panAppsGrid");
+            if (panAppsGrid != null) panAppsGrid.IsVisible = hasApps;
+            var panAppsToggle = this.FindControl<Border>("panAppsToggle");
+            if (panAppsToggle != null) panAppsToggle.CornerRadius = hasApps ? new Avalonia.CornerRadius(4, 4, 0, 0) : new Avalonia.CornerRadius(4);
+            var btnAddApp = this.FindControl<Button>("btnAddApp");
+            if (btnAddApp != null) btnAddApp.CornerRadius = hasApps ? new Avalonia.CornerRadius(0, 3, 0, 0) : new Avalonia.CornerRadius(0, 3, 3, 0);
+        }
+
+        private static void DisposeItem(AppItem? item)
+        {
+            if (item == null) return;
+            try { item.Icon?.Dispose(); } catch { }
+            item.Icon = null;
+        }
+
+        private static void DisposeItems(System.Collections.Generic.List<(string ExeName, Avalonia.Media.Imaging.Bitmap? Icon)> items)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                try { items[i].Icon?.Dispose(); } catch { }
+            }
+            items.Clear();
+        }
+
+        private async Task LoadAppItemsAsync(System.Collections.Generic.List<string> apps, int generation)
+        {
+            System.Collections.Generic.List<(string ExeName, Avalonia.Media.Imaging.Bitmap? Icon)> items;
+            try
+            {
+                string iconsPath = MainWindow.Instance?.GetAppPath(@"Data\cache\icons.bin") ?? "";
+                items = await Task.Run(() => BuildAppIcons(apps, iconsPath, generation)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                CrimsonX.Services.SimpleLogger.Log(ex);
+                return;
+            }
+            ApplyAppItems(items, generation);
+        }
+
+        private System.Collections.Generic.List<(string ExeName, Avalonia.Media.Imaging.Bitmap? Icon)> BuildAppIcons(
+            System.Collections.Generic.List<string> apps, string iconsPath, int generation)
+        {
+            var items = new System.Collections.Generic.List<(string ExeName, Avalonia.Media.Imaging.Bitmap? Icon)>(apps.Count);
+            System.Collections.Generic.Dictionary<string, string>? cache = null;
+            if (iconsPath.Length > 0)
+            {
+                try { cache = CrimsonX.Services.ConfigCache.LoadIconCache(iconsPath); }
+                catch { cache = null; }
+            }
+            if (cache != null)
+            {
+                var keep = new System.Collections.Generic.HashSet<string>(apps, StringComparer.OrdinalIgnoreCase);
+                bool changed = false;
+                foreach (string key in cache.Keys.ToList())
+                {
+                    if (keep.Contains(key)) continue;
+                    cache.Remove(key);
+                    changed = true;
+                }
+                if (changed && generation == System.Threading.Volatile.Read(ref _appsGeneration))
+                {
+                    try { CrimsonX.Services.ConfigCache.SaveIconCache(iconsPath, cache); }
+                    catch { }
+                }
+            }
+            foreach (string app in apps)
+            {
+                Avalonia.Media.Imaging.Bitmap? bmp = null;
+                if (cache != null && cache.TryGetValue(app, out string base64) && !string.IsNullOrEmpty(base64))
+                {
+                    try
+                    {
+                        byte[] bytes = Convert.FromBase64String(base64);
+                        using var ms = new System.IO.MemoryStream(bytes);
+                        bmp = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(ms, 48, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+                    }
+                    catch { bmp = null; }
+                }
+                items.Add((app, bmp));
+            }
+            return items;
+        }
+
+        private void ApplyAppItems(System.Collections.Generic.List<(string ExeName, Avalonia.Media.Imaging.Bitmap? Icon)> items, int generation)
+        {
+            if (!global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            {
+                _ = global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => ApplyAppItems(items, generation));
+                return;
+            }
+            if (generation != _appsGeneration)
+            {
+                DisposeItems(items);
+                return;
+            }
+            for (int i = 0; i < AppItems.Count; i++) DisposeItem(AppItems[i]);
+            AppItems.Clear();
+            for (int i = 0; i < items.Count; i++)
+                AppItems.Add(new AppItem { ExeName = items[i].ExeName, Icon = items[i].Icon });
+            ApplyAppListChrome(AppItems.Count > 0);
+            ApplyReadoutInset();
+        }
+
+        private static void ExtractAndStoreIcon(string localPath, string exeName, string iconsPath)
+        {
+            string base64 = "";
+            try
+            {
+                using var sysIcon = System.Drawing.Icon.ExtractAssociatedIcon(localPath);
+                if (sysIcon != null)
+                {
+                    using var bmp = sysIcon.ToBitmap();
+                    using var ms = new System.IO.MemoryStream();
+                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                    base64 = Convert.ToBase64String(ms.ToArray());
+                }
+            }
+            catch { base64 = ""; }
+            if (base64.Length == 0 || iconsPath.Length == 0) return;
+            try
+            {
+                var iconCache = CrimsonX.Services.ConfigCache.LoadIconCache(iconsPath);
+                iconCache[exeName] = base64;
+                CrimsonX.Services.ConfigCache.SaveIconCache(iconsPath, iconCache);
+            }
+            catch { }
         }
 
         private void SplitTunnel_Click(object? sender, RoutedEventArgs e)
@@ -508,19 +633,9 @@ namespace CrimsonX.Pages
         {
             if (sender is Button btn && btn.DataContext is AppItem item)
             {
-                var currentApps = string.IsNullOrWhiteSpace(_cfg.LastAppSplit) ? new System.Collections.Generic.List<string>() : _cfg.LastAppSplit.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(a => a.Trim()).ToList();
+                var currentApps = ParseApps(_cfg.LastAppSplit);
                 currentApps.RemoveAll(a => a.Equals(item.ExeName, StringComparison.OrdinalIgnoreCase));
                 _cfg.LastAppSplit = string.Join(", ", currentApps);
-                try
-                {
-                    string iconsPath = MainWindow.Instance.GetAppPath(@"Data\cache\icons.bin");
-                    var iconCache = CrimsonX.Services.ConfigCache.LoadIconCache(iconsPath);
-                    if (iconCache.Remove(item.ExeName))
-                    {
-                        CrimsonX.Services.ConfigCache.SaveIconCache(iconsPath, iconCache);
-                    }
-                }
-                catch { }
                 MainWindow.Instance.RequestSave();
                 if (_state.IsEngineRunning)
                     MainWindow.Instance.RestartXray();
@@ -554,41 +669,19 @@ namespace CrimsonX.Pages
                 var file = result[0];
                 var exeName = file.Name;
                 var localPath = file.Path.LocalPath;
+                var currentApps = ParseApps(_cfg.LastAppSplit);
+                if (currentApps.Contains(exeName, StringComparer.OrdinalIgnoreCase)) return;
+                currentApps.Add(exeName);
+                _cfg.LastAppSplit = string.Join(", ", currentApps);
+                mainWindow.RequestSave();
+                if (_state.IsEngineRunning)
+                    mainWindow.RestartXray();
                 if (!string.IsNullOrWhiteSpace(localPath))
                 {
-                    try
-                    {
-                        using (var sysIcon = System.Drawing.Icon.ExtractAssociatedIcon(localPath))
-                        {
-                            if (sysIcon != null)
-                            {
-                                using (var bmp = sysIcon.ToBitmap())
-                                {
-                                    using (var ms = new System.IO.MemoryStream())
-                                    {
-                                        bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                                        string base64 = Convert.ToBase64String(ms.ToArray());
-                                        string iconsPath = MainWindow.Instance.GetAppPath(@"Data\cache\icons.bin");
-                                        var iconCache = CrimsonX.Services.ConfigCache.LoadIconCache(iconsPath);
-                                        iconCache[exeName] = base64;
-                                        CrimsonX.Services.ConfigCache.SaveIconCache(iconsPath, iconCache);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch { }
+                    string iconsPath = mainWindow.GetAppPath(@"Data\cache\icons.bin");
+                    await Task.Run(() => ExtractAndStoreIcon(localPath, exeName, iconsPath));
                 }
-                var currentApps = string.IsNullOrWhiteSpace(_cfg.LastAppSplit) ? new System.Collections.Generic.List<string>() : _cfg.LastAppSplit.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(a => a.Trim()).ToList();
-                if (!currentApps.Contains(exeName, StringComparer.OrdinalIgnoreCase))
-                {
-                    currentApps.Add(exeName);
-                    _cfg.LastAppSplit = string.Join(", ", currentApps);
-                    MainWindow.Instance.RequestSave();
-                    if (_state.IsEngineRunning)
-                        MainWindow.Instance.RestartXray();
-                    UpdateSplitTunnelUI();
-                }
+                UpdateSplitTunnelUI();
             }
             }
             catch (Exception ex)

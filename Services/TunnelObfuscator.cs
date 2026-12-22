@@ -24,8 +24,12 @@ namespace CrimsonX.Services
         private const int DecoyCount = 6;
         private const int DecoyMinBytes = 64;
         private const int DecoyMaxBytes = 768;
-        private const int StunRequestBytes = 20;
-        private const int WebRtcCheckBytes = 100;
+        private const int IceRequestCount = 2;
+        private const int IceBindingRequestBytes = 100;
+        private const int IceUsernameLength = 17;
+        private const int IceUfragLength = 8;
+        private const int IcePasswordLength = 24;
+        private const int IceTiebreakerLength = 8;
         private const string IceAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         private const int BufferSize = 1600;
 
@@ -349,8 +353,10 @@ namespace CrimsonX.Services
         {
             var buffer = new byte[BufferSize];
             var decoy = new byte[DecoyMaxBytes];
-            var stun = _strongProbes ? new byte[StunRequestBytes] : null;
-            var webRtc = _strongProbes ? new byte[WebRtcCheckBytes] : null;
+            var ice = _strongProbes ? new byte[IceBindingRequestBytes] : null;
+            var iceUsername = _strongProbes ? new byte[IceUsernameLength] : null;
+            var icePassword = _strongProbes ? new byte[IcePasswordLength] : null;
+            var iceTiebreaker = _strongProbes ? new byte[IceTiebreakerLength] : null;
             EndPoint from = new IPEndPoint(IPAddress.Any, 0);
             while (!ct.IsCancellationRequested)
             {
@@ -363,7 +369,7 @@ namespace CrimsonX.Services
                 var data = buffer.AsMemory(0, result.ReceivedBytes);
                 bool first = !session.Seen;
                 session.Seen = true;
-                if (first || IsHandshake(data.Span)) SendDecoys(session.Upstream, decoy, stun, webRtc);
+                if (first || IsHandshake(data.Span)) SendDecoys(session.Upstream, decoy, ice, iceUsername, icePassword, iceTiebreaker);
                 try { await session.Upstream.SendAsync(data, SocketFlags.None, ct).ConfigureAwait(false); } catch { }
             }
         }
@@ -385,46 +391,50 @@ namespace CrimsonX.Services
             }
         }
 
-        private void SendDecoys(Socket upstream, byte[] decoy, byte[] stun, byte[] webRtc)
+        private void SendDecoys(Socket upstream, byte[] decoy, byte[] ice, byte[] iceUsername, byte[] icePassword, byte[] iceTiebreaker)
         {
-            for (int i = 0; i < DecoyCount; i++)
+            if (!SendJunk(upstream, decoy, DecoyCount)) return;
+            if (!_strongProbes || ice == null || iceUsername == null || icePassword == null || iceTiebreaker == null) return;
+            FillIceCredentials(iceUsername, icePassword, iceTiebreaker);
+            for (int i = 0; i < IceRequestCount; i++)
+            {
+                WriteIceBindingRequest(ice, iceUsername, icePassword, iceTiebreaker);
+                try { upstream.Send(ice, 0, ice.Length, SocketFlags.None); }
+                catch { return; }
+                Interlocked.Increment(ref _decoys);
+            }
+        }
+
+        private bool SendJunk(Socket upstream, byte[] decoy, int count)
+        {
+            for (int i = 0; i < count; i++)
             {
                 int size = Random.Shared.Next(DecoyMinBytes, DecoyMaxBytes + 1);
                 RandomNumberGenerator.Fill(decoy.AsSpan(0, size));
                 try { upstream.Send(decoy, 0, size, SocketFlags.None); }
-                catch { return; }
+                catch { return false; }
                 Interlocked.Increment(ref _decoys);
             }
-            if (!_strongProbes || stun == null || webRtc == null) return;
-            WriteStunBindingRequest(stun);
-            try { upstream.Send(stun, 0, stun.Length, SocketFlags.None); }
-            catch { return; }
-            Interlocked.Increment(ref _decoys);
-            WriteWebRtcIceCheck(webRtc);
-            try { upstream.Send(webRtc, 0, webRtc.Length, SocketFlags.None); }
-            catch { return; }
-            Interlocked.Increment(ref _decoys);
+            return true;
         }
 
-        private static void WriteStunBindingRequest(byte[] packet)
+        private static void FillIceCredentials(byte[] username, byte[] password, byte[] tiebreaker)
+        {
+            RandomNumberGenerator.Fill(username);
+            for (int i = 0; i < username.Length; i++)
+                username[i] = i == IceUfragLength ? (byte)':' : (byte)IceAlphabet[username[i] & 63];
+            RandomNumberGenerator.Fill(password);
+            for (int i = 0; i < password.Length; i++)
+                password[i] = (byte)IceAlphabet[password[i] & 63];
+            RandomNumberGenerator.Fill(tiebreaker);
+        }
+
+        internal static void WriteIceBindingRequest(byte[] packet, ReadOnlySpan<byte> username, ReadOnlySpan<byte> password, ReadOnlySpan<byte> tiebreaker)
         {
             packet[0] = 0x00;
             packet[1] = 0x01;
             packet[2] = 0x00;
-            packet[3] = 0x00;
-            packet[4] = 0x21;
-            packet[5] = 0x12;
-            packet[6] = 0xA4;
-            packet[7] = 0x42;
-            RandomNumberGenerator.Fill(packet.AsSpan(8, packet.Length - 8));
-        }
-
-        private static void WriteWebRtcIceCheck(byte[] packet)
-        {
-            packet[0] = 0x00;
-            packet[1] = 0x01;
-            packet[2] = 0x00;
-            packet[3] = 0x50;
+            packet[3] = 0x48;
             packet[4] = 0x21;
             packet[5] = 0x12;
             packet[6] = 0xA4;
@@ -434,9 +444,7 @@ namespace CrimsonX.Services
             packet[21] = 0x06;
             packet[22] = 0x00;
             packet[23] = 0x11;
-            for (int i = 24; i < 32; i++) packet[i] = (byte)IceAlphabet[Random.Shared.Next(IceAlphabet.Length)];
-            packet[32] = (byte)':';
-            for (int i = 33; i < 41; i++) packet[i] = (byte)IceAlphabet[Random.Shared.Next(IceAlphabet.Length)];
+            username.CopyTo(packet.AsSpan(24, IceUsernameLength));
             packet[41] = 0x00;
             packet[42] = 0x00;
             packet[43] = 0x00;
@@ -452,21 +460,23 @@ namespace CrimsonX.Services
             packet[53] = 0x2A;
             packet[54] = 0x00;
             packet[55] = 0x08;
-            RandomNumberGenerator.Fill(packet.AsSpan(56, 8));
+            tiebreaker.CopyTo(packet.AsSpan(56, IceTiebreakerLength));
             packet[64] = 0x00;
             packet[65] = 0x25;
             packet[66] = 0x00;
             packet[67] = 0x00;
+            HMACSHA1.HashData(password, packet.AsSpan(0, 68), packet.AsSpan(72, 20));
             packet[68] = 0x00;
             packet[69] = 0x08;
             packet[70] = 0x00;
             packet[71] = 0x14;
-            RandomNumberGenerator.Fill(packet.AsSpan(72, 20));
+            packet[2] = 0x00;
+            packet[3] = 0x50;
+            uint fingerprint = Crc32(packet.AsSpan(0, 92)) ^ 0x5354554EU;
             packet[92] = 0x80;
             packet[93] = 0x28;
             packet[94] = 0x00;
             packet[95] = 0x04;
-            uint fingerprint = Crc32(packet.AsSpan(0, 92)) ^ 0x5354554EU;
             packet[96] = (byte)(fingerprint >> 24);
             packet[97] = (byte)(fingerprint >> 16);
             packet[98] = (byte)(fingerprint >> 8);
@@ -492,7 +502,7 @@ namespace CrimsonX.Services
             if (_kind == TunnelKind.Masque)
                 return data.Length >= 5 && (data[0] & 0x80) != 0 && (data[0] & 0x40) != 0 && (data[0] & 0x30) == 0;
             if (_kind == TunnelKind.OpenVpn)
-                return data.Length >= 2 && ((data[0] & 0x1F) == 7 || (data[0] & 0x1F) == 10);
+                return data.Length >= 2 && ((data[0] >> 3) == 7 || (data[0] >> 3) == 10);
             return false;
         }
 

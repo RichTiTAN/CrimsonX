@@ -44,6 +44,7 @@ public partial class ProfilesPage : UserControl
     public static ProfilesPage? Instance { get; private set; }
 
     private const double ProfilesTopGap = 10;
+    private const double ProfilesBottomGap = 16;
 
     private static readonly Dictionary<string, IBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string[] EntryPathValues = { ProfilePaths.Default, ProfilePaths.Warp, ProfilePaths.Custom, ProfilePaths.Proton };
@@ -180,18 +181,18 @@ public partial class ProfilesPage : UserControl
         if (viewport <= 0) return;
         double content = stack.Bounds.Height > 0 ? stack.Bounds.Height : stack.DesiredSize.Height;
         double rest = _readoutInset + ProfilesTopGap;
-        double centered = Math.Max(0, (viewport - content) / 2);
+        double centered = Math.Max(0, (viewport - content - ProfilesBottomGap) / 2);
         Thickness margin;
         double minHeight;
         if (centered >= rest)
         {
             margin = default;
-            minHeight = Math.Max(viewport, content);
+            minHeight = Math.Max(viewport, content + ProfilesBottomGap);
         }
         else
         {
             margin = new Thickness(0, rest, 0, 0);
-            minHeight = Math.Max(0, viewport - rest);
+            minHeight = Math.Max(viewport - rest, content + ProfilesBottomGap);
         }
         if (center.Margin != margin) center.Margin = margin;
         if (Math.Abs(center.MinHeight - minHeight) > 0.1) center.MinHeight = minHeight;
@@ -403,8 +404,48 @@ public partial class ProfilesPage : UserControl
         {
             panEditor.MaxHeight = 800;
             panEditor.Opacity = 1;
+            _ = RevealEditorAsync(panEditor);
         });
         SetListDimmed(true);
+    }
+
+    private async Task RevealEditorAsync(Border editor)
+    {
+        var scroller = this.FindControl<ScrollViewer>("Scroller");
+        if (scroller == null || scroller.Content is not Visual || editor == null) return;
+        int version = _editorVersion;
+        await Task.Delay(16);
+        if (_editorVersion != version) return;
+        CrimsonX.Behaviors.SmoothScrollBehavior.Cancel(scroller);
+        var timer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int settled = 0;
+        double written = double.NaN;
+        timer.Tick += (_, _) =>
+        {
+            if (_editorVersion != version || sw.Elapsed.TotalMilliseconds > 2000) { timer.Stop(); return; }
+            double maxOffset = Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height);
+            double y = scroller.Offset.Y;
+            double want = maxOffset;
+            var m = Avalonia.VisualExtensions.TransformToVisual(editor, scroller);
+            if (m.HasValue)
+            {
+                double top = m.Value.Transform(new Avalonia.Point(0, 0)).Y;
+                double rest = _readoutInset + ProfilesTopGap;
+                want = Math.Min(maxOffset, Math.Max(0, y + top - rest));
+            }
+            if (!double.IsNaN(written) && Math.Abs(y - written) > 2.0) { timer.Stop(); return; }
+            double diff = want - y;
+            if (Math.Abs(diff) < 1.0)
+            {
+                if (++settled >= 2) timer.Stop();
+                return;
+            }
+            settled = 0;
+            written = y + diff * 0.18;
+            scroller.Offset = new Avalonia.Vector(scroller.Offset.X, written);
+        };
+        timer.Start();
     }
 
     private async void CloseEditor(bool instant = false)

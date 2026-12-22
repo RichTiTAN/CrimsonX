@@ -142,16 +142,16 @@ namespace CrimsonX.Services.Proton
 
         private static bool _guestRefreshedThisSession;
 
-        public static async Task<bool> RefreshGuestOnceAsync(AppConfig? config, CancellationToken ct)
+        public static async Task<bool> RefreshGuestOnceAsync(AppConfig? config, CancellationToken ct, bool force = false)
         {
-            if (config == null || _guestRefreshedThisSession) return false;
-            _guestRefreshedThisSession = true;
+            if (config == null || (_guestRefreshedThisSession && !force)) return false;
             LastError = "";
             EnsureVerificationPrompt();
             try
             {
                 var client = new ProtonClient(config, useCache: false);
                 var codes = await client.GetCountryCodesAsync(ct).ConfigureAwait(false);
+                _guestRefreshedThisSession = true;
                 _client = client;
                 ProtonLocations.Publish(config, codes);
                 ProtonVerificationPolicy.ClearDeferred();
@@ -161,6 +161,7 @@ namespace CrimsonX.Services.Proton
             catch (OperationCanceledException)
             {
                 LastError = Localization.AppStrings.ProtonErrorTimeout;
+                SimpleLogger.Log("[Proton] the session refresh was canceled.");
                 return false;
             }
             catch (ProtonException ex)
@@ -192,6 +193,7 @@ namespace CrimsonX.Services.Proton
                 ProtonExitCache.Clear(config);
                 var client = new ProtonClient(config, useCache: false);
                 var codes = await client.GetCountryCodesAsync(ct).ConfigureAwait(false);
+                _guestRefreshedThisSession = true;
                 _client = client;
                 ProtonLocations.Publish(config, codes);
                 ProtonVerificationPolicy.ClearDeferred();
@@ -201,6 +203,7 @@ namespace CrimsonX.Services.Proton
             catch (OperationCanceledException)
             {
                 LastError = Localization.AppStrings.ProtonErrorTimeout;
+                SimpleLogger.Log("[Proton] guest refresh was canceled.");
                 return false;
             }
             catch (ProtonException ex)
@@ -215,6 +218,22 @@ namespace CrimsonX.Services.Proton
                 SimpleLogger.Log(ex);
                 return false;
             }
+        }
+
+        public static async Task<bool> RecoverGuestAsync(AppConfig? config, CancellationToken ct)
+        {
+            if (config == null) return false;
+            bool refreshed = await RefreshGuestOnceAsync(config, ct, force: true).ConfigureAwait(false);
+            if (!refreshed)
+            {
+                SimpleLogger.Log("[Proton] guest profile recovery failed.");
+                return false;
+            }
+            bool rebuilt = await EnsureExitAsync(config, ct).ConfigureAwait(false);
+            SimpleLogger.Log(rebuilt
+                ? "[Proton] guest profile recovery succeeded; the exit was rebuilt."
+                : "[Proton] guest profile recovery failed: the exit could not be rebuilt.");
+            return rebuilt;
         }
 
         public static async Task<IReadOnlyList<string>> GetCountriesAsync(AppConfig config, CancellationToken ct)

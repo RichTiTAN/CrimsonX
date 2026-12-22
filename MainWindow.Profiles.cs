@@ -42,6 +42,7 @@ public partial class MainWindow
         if (_profilesHooked) return;
         _profilesHooked = true;
         ConnectionProfileService.EnsureLoaded();
+        ConnectionProfileService.RepairActiveForConfig();
         ConnectionProfileService.Changed += OnProfilesChanged;
         var lst = this.FindControl<ItemsControl>("lstProfilePicker");
         if (lst != null) lst.ItemsSource = _profilePickerItems;

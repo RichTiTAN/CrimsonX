@@ -127,6 +127,7 @@ namespace CrimsonX.Services.Proton
                     SetCodes(codes, "");
                     ProtonVerificationPolicy.ClearDeferred();
                     SaveCache(config);
+                    SimpleLogger.Log($"[Proton] locations refreshed: {codes.Count} free locations");
                     return true;
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)

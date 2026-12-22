@@ -19,6 +19,7 @@ namespace CrimsonX.Services.Proton
         private static readonly SemaphoreSlim Gate = new(1, 1);
         private static bool _launchStarted;
         private static bool _guestReady;
+        private static bool _guestFresh;
         private static int _scheduled;
 
         internal static async Task OnLaunchAsync(AppConfig? config)
@@ -29,18 +30,24 @@ namespace CrimsonX.Services.Proton
             await RunAsync(config, afterConnect: false).ConfigureAwait(false);
         }
 
+        private static bool ProtonExitActive(AppConfig config)
+            => ProtonExitSource.IsSelected(config) && !config.ExitNodeAuto;
+
+        private static bool IsSettled(AppConfig config)
+            => _guestReady && _guestFresh && !ProtonLocations.NeedsRetry && !ProtonExitActive(config);
+
         internal static Task AfterConnectAsync(AppConfig? config)
         {
             if (config == null) return Task.CompletedTask;
             if (ProtonVerificationPolicy.Deferred) return Task.CompletedTask;
-            if (_guestReady && !ProtonLocations.NeedsRetry) return Task.CompletedTask;
+            if (IsSettled(config)) return Task.CompletedTask;
             if (Interlocked.Exchange(ref _scheduled, 1) == 1) return Task.CompletedTask;
             _ = Task.Run(async () =>
             {
                 try
                 {
                     await Task.Delay(RetryDelay).ConfigureAwait(false);
-                    if (_guestReady && !ProtonLocations.NeedsRetry) return;
+                    if (IsSettled(config)) return;
                     await RunAsync(config, afterConnect: true).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -60,13 +67,17 @@ namespace CrimsonX.Services.Proton
             bool entered;
             try
             {
-                entered = await Gate.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+                entered = await Gate.WaitAsync(TimeSpan.FromSeconds(45)).ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
             {
                 return;
             }
-            if (!entered) return;
+            if (!entered)
+            {
+                SimpleLogger.Log($"[Proton] {(afterConnect ? "after-connect" : "launch")} sync skipped: another Proton sync is still running.");
+                return;
+            }
             try
             {
                 if (ProtonVerificationPolicy.Deferred) return;
@@ -76,8 +87,26 @@ namespace CrimsonX.Services.Proton
                     if (await ProtonExitSource.RefreshGuestOnceAsync(config, CancellationToken.None).ConfigureAwait(false))
                     {
                         _guestReady = true;
+                        _guestFresh = true;
                         if (ProtonLocations.Loaded)
                         {
+                            SimpleLogger.Log($"[Proton] fresh guest ready: {ProtonLocations.Codes.Count} free locations");
+                            if (ProtonExitActive(config))
+                                await ProtonExitSource.EnsureExitAsync(config, CancellationToken.None).ConfigureAwait(false);
+                            return;
+                        }
+                    }
+                }
+                if (afterConnect && !_guestFresh && !ProtonVerificationPolicy.Deferred)
+                {
+                    if (await ProtonExitSource.RefreshGuestOnceAsync(config, CancellationToken.None).ConfigureAwait(false))
+                    {
+                        _guestReady = true;
+                        _guestFresh = true;
+                        if (ProtonLocations.Loaded)
+                        {
+                            if (ProtonExitActive(config))
+                                await ProtonExitSource.EnsureExitAsync(config, CancellationToken.None).ConfigureAwait(false);
                             SimpleLogger.Log($"[Proton] fresh guest ready: {ProtonLocations.Codes.Count} free locations");
                             return;
                         }
@@ -88,6 +117,11 @@ namespace CrimsonX.Services.Proton
                 if (!_guestReady) return;
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 bool refreshed = await ProtonLocations.RefreshAsync(config, cts.Token, force: afterConnect).ConfigureAwait(false);
+                if (refreshed && ProtonExitActive(config))
+                {
+                    using var exitCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    await ProtonExitSource.EnsureExitAsync(config, exitCts.Token).ConfigureAwait(false);
+                }
                 SimpleLogger.Log(refreshed
                     ? $"[Proton] {(afterConnect ? "after-connect" : "launch")} sync: {ProtonLocations.Codes.Count} free locations"
                     : $"[Proton] {(afterConnect ? "after-connect" : "launch")} sync could not refresh the list: {ProtonLocations.LastError}");
@@ -109,6 +143,7 @@ namespace CrimsonX.Services.Proton
         {
             _launchStarted = false;
             _guestReady = false;
+            _guestFresh = false;
             Volatile.Write(ref _scheduled, 0);
             ProtonVerificationPolicy.ResetForTests();
         }

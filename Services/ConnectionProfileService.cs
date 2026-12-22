@@ -43,8 +43,9 @@ namespace CrimsonX.Services
         public const string WarpToProtonId = "builtin-warp-proton";
         public const string WarpToDefaultId = "builtin-warp-default";
         public const string DefaultToProtonId = "builtin-default-proton";
+        public const string ProtonOnlyId = "builtin-proton";
 
-        private const int DefaultBuiltInCount = 4;
+        private const int DefaultBuiltInCount = 5;
 
         internal static readonly string[] LocationOptions = { "ALL", "North America", "South America", "Europe", "Asia", "Africa", "Oceania" };
 
@@ -54,6 +55,7 @@ namespace CrimsonX.Services
         private static ProfileStore _store = new ProfileStore();
         private static bool _loaded;
         private static bool _applying;
+        private static bool _pendingMiddleRepair;
 
         public static event Action? Changed;
 
@@ -79,6 +81,7 @@ namespace CrimsonX.Services
                 if (_applying || !_loaded || !string.IsNullOrEmpty(_store.ActiveId)) return;
                 _store = new ProfileStore();
                 _loaded = false;
+                _pendingMiddleRepair = false;
             }
         }
 
@@ -94,14 +97,24 @@ namespace CrimsonX.Services
             _store = store ?? new ProfileStore();
             _store.Profiles ??= new List<ConnectionProfile>();
             _store.Profiles.RemoveAll(profile => profile == null || string.IsNullOrEmpty(profile.Id));
-            foreach (var profile in _store.Profiles) Normalize(profile);
+            _pendingMiddleRepair = false;
+            bool normalizedChanged = false;
+            foreach (var profile in _store.Profiles)
+            {
+                bool droppedMiddle = NormalizeEntryPath(profile.Entry?.Path) == ProfilePaths.Default
+                    && string.Equals((profile.Middle?.Path ?? "").Trim(), ProfilePaths.Custom, StringComparison.OrdinalIgnoreCase);
+                Normalize(profile);
+                if (!droppedMiddle) continue;
+                normalizedChanged = true;
+                if (string.Equals(profile.Id, _store.ActiveId, StringComparison.Ordinal)) _pendingMiddleRepair = true;
+            }
             if (!_store.Seeded)
             {
                 SeedDefaults();
                 _store.Seeded = true;
                 SaveStore();
             }
-            else if (EnsureBuiltIns())
+            else if (EnsureBuiltIns() || normalizedChanged)
             {
                 SaveStore();
             }
@@ -211,6 +224,16 @@ namespace CrimsonX.Services
                     Entry = new ProfileEntryNode { Path = ProfilePaths.Default, Location = ProfilePaths.AllLocations },
                     Middle = new ProfileMiddleNode { Path = ProfilePaths.None },
                     Exit = new ProfileExitNode { Path = ProfilePaths.Proton }
+                },
+                new ConnectionProfile
+                {
+                    Id = ProtonOnlyId,
+                    Name = AS.ProfilesProtonOnly,
+                    Color = Color(4),
+                    IsBuiltIn = true,
+                    Entry = new ProfileEntryNode { Path = ProfilePaths.Proton },
+                    Middle = new ProfileMiddleNode { Path = ProfilePaths.None },
+                    Exit = new ProfileExitNode { Path = ProfilePaths.None }
                 }
             };
         }
@@ -264,8 +287,8 @@ namespace CrimsonX.Services
         public static string[] MiddlePathOptions(string? entryPath) => NormalizeEntryPath(entryPath) switch
         {
             ProfilePaths.Warp => new[] { ProfilePaths.None, ProfilePaths.Default, ProfilePaths.Custom },
-            ProfilePaths.Custom => new[] { ProfilePaths.None },
-            _ => new[] { ProfilePaths.None, ProfilePaths.Custom }
+            ProfilePaths.Proton => new[] { ProfilePaths.None, ProfilePaths.Custom },
+            _ => new[] { ProfilePaths.None }
         };
 
         public static string[] ExitPathOptions(string? entryPath) => NormalizeEntryPath(entryPath) == ProfilePaths.Proton
@@ -284,7 +307,7 @@ namespace CrimsonX.Services
         {
             string entry = NormalizeEntryPath(entryPath);
             string text = (path ?? "").Trim().ToUpperInvariant();
-            if (text == ProfilePaths.Custom) return entry == ProfilePaths.Custom ? ProfilePaths.None : ProfilePaths.Custom;
+            if (text == ProfilePaths.Custom) return entry == ProfilePaths.Warp || entry == ProfilePaths.Proton ? ProfilePaths.Custom : ProfilePaths.None;
             if (text == ProfilePaths.Default) return entry == ProfilePaths.Warp ? ProfilePaths.Default : ProfilePaths.None;
             return ProfilePaths.None;
         }
@@ -386,6 +409,33 @@ namespace CrimsonX.Services
             finally { _applying = false; }
         }
 
+        public static bool RepairActiveForConfig()
+        {
+            var window = MainWindow.Instance;
+            if (window == null) return false;
+            EnsureLoaded();
+            if (!_pendingMiddleRepair) return false;
+            _pendingMiddleRepair = false;
+            if (string.IsNullOrEmpty(_store.ActiveId) || _store.Baseline == null)
+            {
+                ClearActiveLocked();
+                SaveStore();
+                return false;
+            }
+            _applying = true;
+            try
+            {
+                _store.Baseline.Write(window.Config, (ProfileField)_store.WrittenMask);
+                ClearActiveLocked();
+                window.SaveConfig();
+                SaveStore();
+                RaiseChanged();
+                SimpleLogger.Log("[Profiles] The active profile's middle node was removed for a default entry; previous settings restored.");
+                return true;
+            }
+            finally { _applying = false; }
+        }
+
         public static void OnConfigSaved(AppConfig? cfg)
         {
             if (_applying || cfg == null || !_loaded) return;
@@ -413,7 +463,7 @@ namespace CrimsonX.Services
         {
             if ((changed & (ProfileField.ExitFields & ~ProfileField.ExitNodeAuto)) != 0)
                 changed |= ProfileField.ExitFields;
-            if ((changed & (ProfileField.CustomFields & ~ProfileField.EnableCustomConfigs)) != 0)
+            if ((changed & (ProfileField.CustomConfig1 | ProfileField.CustomConfig2)) != 0)
                 changed |= ProfileField.CustomFields;
             return written & ~changed;
         }
@@ -440,6 +490,7 @@ namespace CrimsonX.Services
                 _store = new ProfileStore();
                 _loaded = false;
                 _applying = false;
+                _pendingMiddleRepair = false;
             }
             Changed = null;
         }
@@ -678,13 +729,7 @@ namespace CrimsonX.Services
                 target.EnableWarp = true;
                 target.WarpEngine = NormalizeEngine(profile.Entry?.Engine);
                 target.WarpEngineChosen = true;
-                target.WarpProtocol = WarpProtocols.MasqueH2;
-                target.WarpFamily = WarpProtocols.DefaultFamily;
-                target.WarpFamilyChosen = false;
-                target.WarpSniCustom = false;
-                target.WarpSni = "";
-                target.WarpConnections = 1;
-                mask |= ProfileField.WarpFields;
+                mask |= ProfileField.EnableWarp | ProfileField.WarpEngine | ProfileField.WarpEngineChosen;
             }
             else
             {

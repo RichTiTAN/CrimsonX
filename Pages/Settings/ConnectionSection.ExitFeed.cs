@@ -307,7 +307,11 @@ namespace CrimsonX.Pages
             var entry = _configComboEntries.FirstOrDefault(e =>
                 string.Equals((e.Raw ?? "").Trim(), visible, StringComparison.Ordinal)
                 || string.Equals((e.Label ?? "").Trim(), visible, StringComparison.Ordinal));
-            if (entry != null) return (entry.Raw ?? "").Trim();
+            if (entry != null)
+            {
+                string raw = AppCustomConfigStore.LoadRawByKey(cfg, entry.Key);
+                if (raw.Length > 0) return raw;
+            }
             string stored = (cfg.V2rayChainJson ?? "").Trim();
             if (stored.Length > 0
                 && (string.Equals(visible, stored, StringComparison.Ordinal)

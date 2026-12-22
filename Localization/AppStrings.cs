@@ -1533,8 +1533,8 @@ namespace CrimsonX.Localization
             : "Fragments the TLS handshake of every TLS / REALITY config, every OpenVPN-over-TCP tunnel and WARP over MASQUE HTTP/2 on Aether, and sends decoy datagrams before every OpenVPN UDP, WireGuard and WARP MASQUE HTTP/3 or WireGuard handshake so a DPI box never sees a recognisable first packet. It covers main, saved, exit-node and Apps & Games custom configs plus the WARP engines, needs no driver, and leaves traffic outside the app untouched. TCP splitting follows the preset while the UDP decoys stay the same. Reconnect after changing it.";
 
         public static string TtDpiBypassPreset => IsPersian
-            ? "پریست سبک یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ پریست متعادل علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ پریست قوی تکه های بیشتر و تاخیر طولانی تری دارد و به بسته های پوشانندهٔ UDP یک درخواست STUN و یک بررسی WebRTC ICE هم اضافه می کند، برای فیلترهای سخت گیرتر."
-            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments, a longer wait and a STUN request plus a WebRTC ICE check in the UDP decoy burst, for stricter filters.";
+            ? "پریست سبک یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ پریست متعادل علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ پریست قوی تکه های بیشتر و تاخیر طولانی تری دارد و دو درخواست STUN Binding با ویژگی های ICE را در پایان بسته های پوشانندهٔ UDP قرار می دهد، برای فیلترهای سخت گیرتر."
+            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments, a longer wait and ends the UDP decoy burst with two ICE STUN binding requests, for stricter filters.";
 
         public static string DpiBypassPresetName(string preset) => (preset ?? "").Trim().ToLowerInvariant() switch
         {
@@ -1571,6 +1571,8 @@ namespace CrimsonX.Localization
         public static string ProfilesWarpToDefault => "WARP → DEFAULT";
 
         public static string ProfilesDefaultToProton => "DEFAULT → PROTON";
+
+        public static string ProfilesProtonOnly => "PROTON";
 
         public static string ProfilesEntryNode => IsPersian ? "نود ورودی" : "ENTRY NODE";
 

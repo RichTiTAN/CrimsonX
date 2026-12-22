@@ -851,12 +851,6 @@ namespace CrimsonX.Services
                 var endpoint = (JObject)target.Parsed.Endpoint.DeepClone();
                 TunnelHostRepair.Apply(endpoint, TunnelResolver.SourceOf(target));
                 TunnelConfigParser.WithTag(endpoint, target.Tag, target.AdapterName, target.AdapterIp);
-                TunnelObfuscator.Apply(cfg, target, endpoint, relays, out string obfuscationError);
-                if (obfuscationError.Length > 0)
-                    SimpleLogger.Log($"[Obfuscation] '{target.Parsed?.Label}' keeps a direct dial: {obfuscationError}");
-                TunnelTcpRelay.Apply(cfg, target, endpoint, tcpRelays, out string desyncError);
-                if (desyncError.Length > 0)
-                    SimpleLogger.Log($"[DPI] '{target.Parsed?.Label}' keeps a direct dial: {desyncError}");
                 var warpEndpoint = WarpForTunnel(target, warp);
                 if (warpEndpoint != null)
                 {
@@ -872,6 +866,12 @@ namespace CrimsonX.Services
                         outbounds.Add(warpOutbound);
                     }
                 }
+                TunnelObfuscator.Apply(cfg, target, endpoint, relays, out string obfuscationError);
+                if (obfuscationError.Length > 0)
+                    SimpleLogger.Log($"[Obfuscation] '{target.Parsed?.Label}' keeps a direct dial: {obfuscationError}");
+                TunnelTcpRelay.Apply(cfg, target, endpoint, tcpRelays, out string desyncError);
+                if (desyncError.Length > 0)
+                    SimpleLogger.Log($"[DPI] '{target.Parsed?.Label}' keeps a direct dial: {desyncError}");
                 endpoints.Add(endpoint);
                 routeRules.Add(new JObject
                 {

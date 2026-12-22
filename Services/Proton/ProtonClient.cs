@@ -67,11 +67,13 @@ namespace CrimsonX.Services.Proton
         private bool _viaProxy;
         private bool _switchedEgress;
         private bool _proxyWaited;
+        private bool _proxyPreflight;
         private int _proxyPort;
         private int _transportPort;
         private int _proxyFailurePort;
         private string _uid = "";
         private string _accessToken = "";
+        private DateTime? _accessTokenExpiresUtc;
         private string _refreshToken = "";
         private List<string> _codes = new();
         private bool _sessionReady;
@@ -104,9 +106,10 @@ namespace CrimsonX.Services.Proton
                 _config, _sourceOverride, throughProxy, out string label, out bool viaProxy, out int proxyPort);
             _viaProxy = viaProxy;
             _proxyPort = proxyPort;
+            _proxyPreflight = false;
             _transportPort = viaProxy ? proxyPort : 0;
             Egress = label;
-            SimpleLogger.Log($"[Proton] reaching {Host} over {label}.");
+            SimpleLogger.Log($"[Proton] transport for {Host}: {label}.");
             return client;
         }
 
@@ -175,6 +178,7 @@ namespace CrimsonX.Services.Proton
             try
             {
                 await EnsureSessionAsync(ct).ConfigureAwait(false);
+                if (_keys != null) SimpleLogger.Log("[Proton] the guest session is ready.");
                 return _keys != null;
             }
             catch (OperationCanceledException)
@@ -244,6 +248,7 @@ namespace CrimsonX.Services.Proton
                 _uid = entry.Uid;
                 _refreshToken = entry.RefreshToken;
                 _accessToken = "";
+                _accessTokenExpiresUtc = null;
                 _keys = ProtonKeyMaterial.FromSeed(entry.Seed);
                 if (!await RefreshAccessTokenAsync(ct).ConfigureAwait(false))
                 {
@@ -266,6 +271,7 @@ namespace CrimsonX.Services.Proton
                 SimpleLogger.Log($"[Proton] the saved session was not resumed: {ex.Message}");
                 _uid = "";
                 _accessToken = "";
+                _accessTokenExpiresUtc = null;
                 _refreshToken = "";
                 _keys = null;
                 _sessionReady = false;
@@ -569,7 +575,7 @@ namespace CrimsonX.Services.Proton
 
         private async Task<bool> RefreshAccessTokenAsync(CancellationToken ct)
         {
-            if (_accessToken.Length > 0) return true;
+            if (_accessToken.Length > 0 && (!_accessTokenExpiresUtc.HasValue || _accessTokenExpiresUtc.Value > DateTime.UtcNow.AddSeconds(30))) return true;
             if (_uid.Length == 0 || _refreshToken.Length == 0) return false;
             var body = new JObject
             {
@@ -591,10 +597,12 @@ namespace CrimsonX.Services.Proton
             _keys = null;
             _uid = "";
             _accessToken = "";
+            _accessTokenExpiresUtc = null;
             _refreshToken = "";
             _codes = new();
             _sessionReady = false;
             await AuthenticateAsync(ct).ConfigureAwait(false);
+            SimpleLogger.Log("[Proton] a new guest session was registered.");
         }
 
         private bool TryLoadCachedSession()
@@ -657,8 +665,41 @@ namespace CrimsonX.Services.Proton
             string access = response["AccessToken"]?.ToString() ?? "";
             string refresh = response["RefreshToken"]?.ToString() ?? "";
             if (uid.Length > 0) _uid = uid;
-            if (access.Length > 0) _accessToken = access;
+            if (access.Length > 0)
+            {
+                _accessToken = access;
+                _accessTokenExpiresUtc = ReadAccessExpiry(response, access);
+            }
             if (refresh.Length > 0) _refreshToken = refresh;
+        }
+
+        private static DateTime? ReadAccessExpiry(JObject response, string accessToken)
+        {
+            if (response["ExpiresIn"] is JValue value && value.Value != null)
+            {
+                try
+                {
+                    double seconds = Convert.ToDouble(value.Value, CultureInfo.InvariantCulture);
+                    if (seconds > 0) return DateTime.UtcNow.AddSeconds(seconds);
+                }
+                catch { }
+            }
+            string[] parts = (accessToken ?? "").Split('.');
+            if (parts.Length != 3) return null;
+            try
+            {
+                string payload = parts[1].Replace('-', '+').Replace('_', '/');
+                switch (payload.Length % 4)
+                {
+                    case 2: payload += "=="; break;
+                    case 3: payload += "="; break;
+                }
+                var json = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+                if ((long?)json["exp"] is long exp && exp > 0)
+                    return DateTimeOffset.FromUnixTimeSeconds(exp).UtcDateTime;
+            }
+            catch { }
+            return null;
         }
 
         private async Task<JObject> SendAsync(
@@ -732,6 +773,15 @@ namespace CrimsonX.Services.Proton
             }
         }
 
+        private async Task WaitForProxyListeningAsync(CancellationToken ct)
+        {
+            EnsureTransportForEgress();
+            if (!_viaProxy || _proxyPreflight || _proxyPort <= 0) return;
+            _proxyPreflight = true;
+            if (await ProtonTransport.WaitListeningAsync(_proxyPort, ProxyWait, ct).ConfigureAwait(false))
+                SimpleLogger.Log($"[Proton] 127.0.0.1:{_proxyPort} is listening.");
+        }
+
         private async Task<HttpResponseMessage> SendWithEgressFallbackAsync(
             HttpMethod method,
             string path,
@@ -743,6 +793,7 @@ namespace CrimsonX.Services.Proton
         {
             try
             {
+                await WaitForProxyListeningAsync(ct).ConfigureAwait(false);
                 return await SendOnceAsync(method, path, body, ct, query, verification, completion).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

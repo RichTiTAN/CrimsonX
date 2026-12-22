@@ -37,7 +37,7 @@ namespace CrimsonX.Services
 
     public static class UpdateService
     {
-        public const string AppVersion = "3.4.0";
+        public const string AppVersion = "3.4.1";
         public const string ReleasePageUrl = "https://github.com/RichTiTAN/CrimsonX/releases";
         private const string ChangelogUrl = "https://api.github.com/repos/RichTiTAN/CrimsonX/releases?per_page=3";
         private const int ChangelogMaxEntries = 3;
