@@ -137,8 +137,7 @@ namespace CrimsonX.Services
             if (host.Length == 0) return "";
             int port = ToInt(endpoint["server_port"]);
             if (port <= 0) port = 500;
-            bool literalV6 = host.Contains(':') && !host.StartsWith("[", StringComparison.Ordinal);
-            return literalV6 ? "[" + host + "]:" + port : host + ":" + port;
+            return XrayOutboundFormat.BracketedHost(host) + ":" + port;
         }
 
         private static WarpEndpoint? WarpFor(WarpPlan? warp, TunnelTarget target)

@@ -510,11 +510,27 @@ namespace CrimsonX.Services
             if (SingboxLinkParser.TryParseLink(raw, out _, out _)) return true;
             if (ConfigConverter.TryDetectChain(raw, out _, out var hops, out _, out _) && hops.Count > 0) return true;
             if (ConfigConverter.TryXrayOutbound(raw, out _, out _, out error)) return true;
-            if (error.Length == 0)
+            if (XrayLinkParser.LinkHasNoPort(raw)) error = "this link has no port";
+            else if (error.Length == 0)
                 error = tunnel?.Error is { Length: > 0 } tunnelError
                     ? tunnelError
                     : "this config is neither an xray outbound, a share link nor a tunnel";
             return false;
+        }
+
+        private static CustomConfigMeta FindMeta(AppConfig cfg, List<CustomConfigMeta> metas, string raw)
+        {
+            string key = NormalizeKey(raw);
+            var existing = metas.FirstOrDefault(m => m.Key == key);
+            if (existing != null) return existing;
+            string trimmed = (raw ?? "").Trim();
+            if (trimmed.Length == 0) return null;
+            foreach (var meta in metas)
+            {
+                string stored = LoadRawByKey(cfg, meta.Key);
+                if (stored.Length > 0 && string.Equals(stored, trimmed, StringComparison.Ordinal)) return meta;
+            }
+            return null;
         }
 
         public static bool Replace(AppConfig cfg, string oldRaw, string newRaw, out string reason)
@@ -530,13 +546,13 @@ namespace CrimsonX.Services
             lock (_lock)
             {
                 var metas = LoadIndexCore(cfg);
-                string oldKey = NormalizeKey(oldRaw.Trim());
-                var existing = metas.FirstOrDefault(m => m.Key == oldKey);
+                var existing = FindMeta(cfg, metas, oldRaw);
                 if (existing == null)
                 {
                     reason = "the saved config was not found";
                     return false;
                 }
+                string oldKey = existing.Key;
                 string newKey = NormalizeKey(newRaw);
                 if (metas.Any(m => !ReferenceEquals(m, existing) && m.Key == newKey))
                 {
@@ -578,13 +594,13 @@ namespace CrimsonX.Services
             lock (_lock)
             {
                 var metas = LoadIndexCore(cfg);
-                string oldKey = NormalizeKey(updatedRaw);
-                var existing = metas.FirstOrDefault(m => m.Key == oldKey);
+                var existing = FindMeta(cfg, metas, updatedRaw);
                 if (existing == null)
                 {
                     reason = "the saved config was not found";
                     return false;
                 }
+                string oldKey = existing.Key;
                 string newRaw = updatedRaw;
                 if (ConfigConverter.TryWithLabel(updatedRaw, name, out string relabelled)) newRaw = relabelled;
                 string newKey = NormalizeKey(newRaw);
@@ -611,7 +627,14 @@ namespace CrimsonX.Services
         public static int Delete(AppConfig cfg, string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return 0;
-            return DeleteByKey(cfg, NormalizeKey(raw.Trim()));
+            string text = raw.Trim();
+            string key = NormalizeKey(text);
+            lock (_lock)
+            {
+                var meta = FindMeta(cfg, LoadIndexCore(cfg), text);
+                if (meta != null) key = meta.Key;
+            }
+            return DeleteByKey(cfg, key);
         }
 
         public static int DeleteByKey(AppConfig cfg, string key)

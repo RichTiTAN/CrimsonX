@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     private AppState _state;
 
     private int? _xrayDebugPid, _sbDebugPid;
-    private int? _xrayPid, _sbPid;
+    private int? _sbPid;
     private bool _closeDeferred;
 
     private DispatcherTimer? _autoBootTimer; 
@@ -94,6 +94,8 @@ public partial class MainWindow : Window
                     System.IO.Path.Combine(_cfg.SbDir, "sing-box.exe"),
                     System.IO.Path.Combine(_cfg.XrayDir, "xray.exe"));
             }
+            catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+            try { CrimsonX.Services.TunAdapterCleanup.RemoveOrphans(); }
             catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
         });
         InitializeComponent();
@@ -1019,23 +1021,6 @@ public partial class MainWindow : Window
         {
             var themeBrush = this.Resources[$"Theme{themeName}Brush"];
             this.Resources["ThemeCurrentBrush"] = themeBrush;
-            if (themeBrush is global::Avalonia.Media.LinearGradientBrush gradient)
-            {
-                var stops = new global::Avalonia.Media.GradientStops();
-                foreach (var stop in gradient.GradientStops)
-                {
-                    var color = stop.Color;
-                    stops.Add(new global::Avalonia.Media.GradientStop(
-                        global::Avalonia.Media.Color.FromArgb((byte)System.Math.Round(color.A * 0.8), color.R, color.G, color.B),
-                        stop.Offset));
-                }
-                this.Resources["ThemeCurrentHighlightBrush"] = new global::Avalonia.Media.LinearGradientBrush
-                {
-                    StartPoint = gradient.StartPoint,
-                    EndPoint = gradient.EndPoint,
-                    GradientStops = stops
-                };
-            }
         }
     }
 
@@ -1113,9 +1098,7 @@ public partial class MainWindow : Window
         using var _busy = CrimsonX.Services.UiBusy.Scope("nav " + viewName);
         CloseProfilePopup();
         _previousNav = viewName;
-        if (viewName != "Settings") CrimsonX.Pages.SettingsPage.Instance?.ReleaseTransientData();
-        if (viewName != "Profiles") CrimsonX.Pages.ProfilesPage.Instance?.ReleaseTransientData();
-        if (viewName != "AppsGames") this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.ReleaseTransientData();
+        ScheduleTransientRelease(viewName);
         ApplyTitleBarName(viewName);
         ApplyTopBarPin(viewName);
         var carousel = this.FindControl<global::Avalonia.Controls.Carousel>("MainCarousel");
@@ -1123,7 +1106,8 @@ public partial class MainWindow : Window
         switch (viewName)
         {
             case "Home":
-                this.FindControl<CrimsonX.Controls.QuickSettingsPanel>("quickSettings")?.SyncCustomConfigsView();
+                var quick = this.FindControl<CrimsonX.Controls.QuickSettingsPanel>("quickSettings");
+                if (quick != null) Dispatcher.UIThread.Post(quick.SyncCustomConfigsView, DispatcherPriority.Background);
                 break;
             case "Settings":
                 CrimsonX.Pages.SettingsPage.Instance?.ShowSettingsPage();
@@ -1138,8 +1122,6 @@ public partial class MainWindow : Window
         int tabIndex = TabIndexFor(viewName);
         if (tabIndex >= 0) carousel.SelectedIndex = tabIndex;
         bool onHomeTab = viewName == "Home";
-        _homeTabActive = onHomeTab;
-        CrimsonX.Controls.AnimatedBackground.Instance?.SetHomeTabActive(_homeTabActive);
         var panTabDarken = this.FindControl<global::Avalonia.Controls.Border>("panTabDarken");
         if (panTabDarken != null)
         {
@@ -1157,5 +1139,45 @@ if (viewName == "SplitTunneling")
     var page = this.FindControl<global::CrimsonX.Pages.SplitTunnelPage>("pageSplit");
     if (page != null) page.SyncUI();
 }
+    }
+
+    // ── Releasing the page that just slid away ──
+
+    private DispatcherTimer? _transientReleaseTimer;
+    private string _transientReleaseView = "";
+
+    private void ScheduleTransientRelease(string viewName)
+    {
+        _transientReleaseView = viewName;
+        var transition = this.FindControl<Carousel>("MainCarousel")?.PageTransition as CrimsonX.Controls.SlideFadeTransition;
+        TimeSpan delay = transition?.TotalDuration ?? default;
+        if (delay <= TimeSpan.Zero)
+        {
+            ReleaseTransientDataFor(viewName);
+            ClearReadoutInsetsExcept(viewName);
+            return;
+        }
+        if (_transientReleaseTimer == null)
+        {
+            _transientReleaseTimer = new DispatcherTimer();
+            _transientReleaseTimer.Tick += (_, _) => OnTransientReleaseTick();
+        }
+        _transientReleaseTimer.Stop();
+        _transientReleaseTimer.Interval = delay + TimeSpan.FromMilliseconds(40);
+        _transientReleaseTimer.Start();
+    }
+
+    private void OnTransientReleaseTick()
+    {
+        _transientReleaseTimer?.Stop();
+        ReleaseTransientDataFor(_transientReleaseView);
+        ClearReadoutInsetsExcept(_transientReleaseView);
+    }
+
+    private void ReleaseTransientDataFor(string viewName)
+    {
+        if (viewName != "Settings") CrimsonX.Pages.SettingsPage.Instance?.ReleaseTransientData();
+        if (viewName != "Profiles") CrimsonX.Pages.ProfilesPage.Instance?.ReleaseTransientData();
+        if (viewName != "AppsGames") this.FindControl<global::CrimsonX.Pages.AppsGamesOverlay>("overlayAppsGames")?.ReleaseTransientData();
     }
 }

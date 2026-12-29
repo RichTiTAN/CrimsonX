@@ -687,7 +687,7 @@ namespace CrimsonX.Services
                 return host.Length > 0;
             }
             int colon = text.LastIndexOf(':');
-            if (colon > 0)
+            if (colon > 0 && (text.IndexOf(':', 0, colon) < 0 || XrayOutboundFormat.IsIpv6Literal(text.Substring(0, colon).Trim())))
             {
                 host = text.Substring(0, colon).Trim();
                 if (!int.TryParse(text.Substring(colon + 1).Trim(), out port)) port = defaultPort;
@@ -968,7 +968,7 @@ namespace CrimsonX.Services
         {
             public string Network = "udp";
             public readonly List<Tuple<string, int, string>> Remotes = new List<Tuple<string, int, string>>();
-            public readonly List<string> DnsServers = new List<string>();
+            public readonly List<AwgConfig.DnsServer> DnsServers = new List<AwgConfig.DnsServer>();
             public string Label = "";
             public bool RemoteRandom;
             public bool Client;
@@ -1155,7 +1155,10 @@ namespace CrimsonX.Services
                     if (args.Length >= 2 && string.Equals(args[0], "DNS", StringComparison.OrdinalIgnoreCase))
                     {
                         foreach (var dns in AwgConfig.ReadDnsServers(args[1], out _))
-                            options.DnsServers.Add(dns.Port == 53 ? dns.Host : dns.Host + ":" + dns.Port);
+                        {
+                            if (!options.DnsServers.Any(s => s.Host == dns.Host && s.Port == dns.Port))
+                                options.DnsServers.Add(dns);
+                        }
                     }
                     break;
                 }
@@ -1299,7 +1302,7 @@ namespace CrimsonX.Services
             result.User = options.Username;
             result.Password = options.Password;
             if (options.DnsServers.Count > 0)
-                result.DnsServers = AwgConfig.ReadDnsServers(string.Join(",", options.DnsServers), out _);
+                result.DnsServers = options.DnsServers;
             return result;
         }
 

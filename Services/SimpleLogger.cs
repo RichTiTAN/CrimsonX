@@ -87,7 +87,11 @@ namespace CrimsonX.Services
         {
             if (sb.Length == 0) return;
             if (TryWrite(sb)) return;
-            if (_fallbackUsed) return;
+            if (_fallbackUsed)
+            {
+                sb.Clear();
+                return;
+            }
             _fallbackUsed = true;
             _dirCreated = false;
             CloseWriter();
@@ -226,10 +230,7 @@ namespace CrimsonX.Services
             try
             {
                 string msg = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] FATAL {ex}\n\n";
-                if (!_logChannel.Writer.TryWrite(msg))
-                {
-                    WriteBuffer(new StringBuilder(msg));
-                }
+                WriteBuffer(new StringBuilder(msg));
             }
             catch { }
         }

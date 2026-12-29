@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using CrimsonX.Models;
 using Newtonsoft.Json;
 
@@ -68,10 +69,37 @@ namespace CrimsonX.Services
                 var path = RulesPath();
                 SecureJsonStore.Save(path, rules);
                 Remember(path, rules);
-                TunnelCredentialPruner.Sweep(MainWindow.Instance?.Config, rules);
-                TunnelHostPruner.Sweep(MainWindow.Instance?.Config, rules, force: true);
+                QueuePruners(rules);
             }
             catch { }
+        }
+
+        private static readonly object SweepLock = new();
+        private const int SweepDelayMs = 300;
+        private static bool _sweepQueued;
+        private static List<AppGameRule>? _sweepRules;
+
+        private static void QueuePruners(List<AppGameRule> rules)
+        {
+            lock (SweepLock)
+            {
+                _sweepRules = new List<AppGameRule>(rules);
+                if (_sweepQueued) return;
+                _sweepQueued = true;
+            }
+            BackgroundTask.Run("rules prune", async () =>
+            {
+                await Task.Delay(SweepDelayMs).ConfigureAwait(false);
+                List<AppGameRule>? rules;
+                lock (SweepLock)
+                {
+                    rules = _sweepRules;
+                    _sweepQueued = false;
+                }
+                if (rules == null) return;
+                TunnelCredentialPruner.Sweep(MainWindow.Instance?.Config, rules);
+                TunnelHostPruner.Sweep(MainWindow.Instance?.Config, rules, force: true);
+            });
         }
 
         private static void Remember(string path, List<AppGameRule> rules)

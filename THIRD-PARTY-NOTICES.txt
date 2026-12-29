@@ -6,7 +6,8 @@ change those terms. The licence text of every component is in the Licenses
 folder, and each component's upstream source is linked below.
 
 Xray-core
-  Component: xray.exe (Data\Xray\xray.exe)
+  Component: xray.exe, geosite.dat and geoip.dat (Data\Xray\), all taken unmodified
+             from the same official release archive
   Licence: Mozilla Public License 2.0
   Licence text: Licenses\Xray-core-LICENSE.txt
   Source: https://github.com/XTLS/Xray-core

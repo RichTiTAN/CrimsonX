@@ -149,7 +149,7 @@ namespace CrimsonX.Services
             string type = endpoint["type"]?.ToString() ?? "";
             var binding = AdapterBindings.Resolve(target?.AdapterName ?? "", target?.AdapterIp ?? "");
             var created = new List<TunnelObfuscator>();
-            bool strongProbes = DpiBypass.IsStrongPreset(cfg.DpiBypassPreset);
+            bool strongProbes = DpiBypass.IsStrongPreset(DpiBypass.Preset(cfg));
             bool applied;
             if (type.Equals("wireguard", StringComparison.OrdinalIgnoreCase))
                 applied = ApplyWireGuard(endpoint, binding, strongProbes, created, out error);

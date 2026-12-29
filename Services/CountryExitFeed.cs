@@ -173,7 +173,7 @@ namespace CrimsonX.Services
             {
                 return await RefreshAsync(cfg, timeout.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { return Loaded; }
         }
 

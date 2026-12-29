@@ -106,20 +106,12 @@ namespace CrimsonX.Services
                             ["protocol"] = "vless",
                             ["settings"] = new JObject
                             {
-                                ["vnext"] = new JArray
-                                {
-                                    new JObject
-                                    {
-                                        ["address"] = "127.0.0.1",
-                                        ["port"] = port,
-                                        ["users"] = new JArray
-                                        {
-                                            new JObject { ["id"] = id, ["encryption"] = "none" }
-                                        }
-                                    }
-                                }
+                                ["address"] = "127.0.0.1",
+                                ["port"] = port,
+                                ["id"] = id,
+                                ["encryption"] = "none"
                             },
-                            ["streamSettings"] = new JObject { ["network"] = "tcp" }
+                            ["streamSettings"] = new JObject { ["method"] = "raw" }
                         }
                     }
                 };

@@ -22,9 +22,7 @@ namespace CrimsonX.Services
         public List<object> RouteRules { get; } = new List<object>();
         public List<object> Outbounds  { get; } = new List<object>();
         public List<object> DnsRules   { get; } = new List<object>();
-        public List<object> CustomDnsRules { get; } = new List<object>();
 
-        public List<object> ResolveRules { get; } = new List<object>();
         public List<object> RuleSets   { get; } = new List<object>();
 
         public List<object> DnsServers { get; } = new List<object>();
@@ -113,10 +111,7 @@ namespace CrimsonX.Services
                 result.RouteRules.Add(ProcessRouteRule(namesArray, "tcp", tcpOutbound));
                 result.RouteRules.Add(ProcessRouteRule(namesArray, "udp", udpOutbound));
                 string dnsServer = DnsServerFor(rule.TcpRouting, rule.UdpRouting, tcpOutbound, udpOutbound);
-                object dnsRule = ProcessDnsRule(namesArray, dnsServer);
-                result.DnsRules.Add(dnsRule);
-                if (IsCustomDnsTag(dnsServer)) result.CustomDnsRules.Add(dnsRule);
-                result.ResolveRules.Add(ProcessResolveRule(namesArray, dnsServer));
+                result.DnsRules.Add(ProcessDnsRule(namesArray, dnsServer));
                 var domains = rule.Domains != null
                     ? rule.Domains.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim()).ToArray()
                     : Array.Empty<string>();
@@ -136,14 +131,12 @@ namespace CrimsonX.Services
                         action = "route",
                         outbound = udpOutbound
                     });
-                    object domainDnsRule = new
+                    result.DnsRules.Add(new
                     {
                         domain_suffix = domains,
                         action = "route",
                         server = dnsServer
-                    };
-                    result.DnsRules.Add(domainDnsRule);
-                    if (IsCustomDnsTag(dnsServer)) result.CustomDnsRules.Add(domainDnsRule);
+                    });
                 }
             }
             foreach (var file in usedRuleSets)
@@ -198,9 +191,6 @@ namespace CrimsonX.Services
         private static bool IsDirectRouting(string routing)
             => string.Equals(routing, "Direct", StringComparison.OrdinalIgnoreCase);
 
-        private static bool IsCustomDnsTag(string server)
-            => !string.IsNullOrEmpty(server) && server.StartsWith("dns-custom-", StringComparison.Ordinal);
-
         internal static object BuildCustomDnsServer(string tag, TunnelParseResult? tunnel)
         {
             AwgConfig.DnsServer? configured = tunnel?.DnsServers != null && tunnel.DnsServers.Count > 0
@@ -248,15 +238,6 @@ namespace CrimsonX.Services
 
         internal static object ProcessDnsRule(string[] names, string server)
             => new { process_name = names, action = "route", server = server };
-
-        internal static object ProcessResolveRule(string[] names, string server)
-            => new Dictionary<string, object>
-            {
-                ["process_name"] = names,
-                ["ip_cidr"] = new[] { "198.18.0.0/15" },
-                ["action"] = "resolve",
-                ["server"] = server
-            };
 
         private static string ResolveCustomOutbound(AppGameRule rule, string adapter,
             Dictionary<string, string> adapterIps, AppRulesSingboxResult result, ISet<string> skipCustomKeys)

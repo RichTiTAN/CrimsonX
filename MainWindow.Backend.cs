@@ -498,22 +498,19 @@ public partial class MainWindow
         _connectBox?.Classes.Remove("connected");
         int? xrayDebugPid = _xrayDebugPid; _xrayDebugPid = null;
         int? sbDebugPid = _sbDebugPid; _sbDebugPid = null;
-        int? xrayPid = _xrayPid; _xrayPid = null;
         int? sbPid = _sbPid; _sbPid = null;
         StopTunnelWatch();
         var killTask = Task.Run(() => {
             CrimsonX.Services.IpsecTunnelEngine.KillNow();
             CrimsonX.Services.ProcessService.KillVpnProcess(xrayDebugPid);
             CrimsonX.Services.ProcessService.KillVpnProcess(sbDebugPid);
-            CrimsonX.Services.ProcessService.KillVpnProcess(xrayPid);
             CrimsonX.Services.ProcessService.KillVpnProcess(sbPid);
             CrimsonX.Services.DummyXrayServer.Stop();
             CrimsonX.Services.TunnelEngine.Stop();
             CrimsonX.Services.IpsecTunnelEngine.StopAll();
             CrimsonX.Services.WarpService.StopAll();
-            TryDeleteFile(GetAppPath(@"Data\Xray\access.log"));
-            TryDeleteFile(GetAppPath(@"Data\Xray\error.log"));
-            TryDeleteFile(GetAppPath(@"Data\Xray\access.log.tmp"));
+            CrimsonX.Services.XrayPipelineManager.StopXray();
+            CrimsonX.Services.TunAdapterCleanup.RemoveOrphans();
             CrimsonX.Services.GeneratedArtifacts.Cleanup();
         });
         if (isClosing)
@@ -669,6 +666,7 @@ public partial class MainWindow
 
     private DateTime _lastEngineChangeUtc = DateTime.MinValue;
     private const int ConnectSettleWindowMs = 1500;
+    private const int TunStartupGraceMs = 3000;
 
     // ── Connect / Disconnect Trigger ──
 
@@ -1163,6 +1161,21 @@ public partial class MainWindow
             }
             string controller = CrimsonX.Services.SingboxClashApi.ReallocateController();
             CrimsonX.Services.SimpleLogger.Log($"[SingBox] clash controller on {controller}.");
+            bool tunInbound = string.Equals(cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase);
+            if (!chained)
+            {
+                const int maxTunAttempts = 3;
+                for (int attempt = 1; attempt <= maxTunAttempts; attempt++)
+                {
+                    var outcome = await StartSingBoxTunInstanceAsync(cfg, ct);
+                    if (outcome == TunAttemptResult.Started) return true;
+                    if (outcome != TunAttemptResult.NameConflict || !tunInbound || attempt >= maxTunAttempts) return false;
+                    CrimsonX.Services.TunProfile.NextInterfaceName();
+                    CrimsonX.Services.SimpleLogger.Log($"[SingBox] retrying with TUN adapter name '{CrimsonX.Services.TunProfile.InterfaceName}'.");
+                }
+                return false;
+            }
+            await Task.Run(() => CrimsonX.Services.TunAdapterCleanup.RemoveOrphans(), ct);
             if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir), ct)) return false;
             var process = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir), ct);
             if (process == null) return false;
@@ -1176,37 +1189,10 @@ public partial class MainWindow
                 spawnedPid = null;
                 return false;
             }
-            if (!chained)
-            {
-                if (HasExited(process))
-                {
-                    CrimsonX.Services.SimpleLogger.Log($"[SingBox] the instance exited right after start (code {ExitCodeOf(process)}); see the [sing-box.exe] lines above.");
-                    return false;
-                }
-                bool controllerReady = await Task.Run(() =>
-                    ControllerIsListening(CrimsonX.Services.SingboxClashApi.Controller, 12000, process), ct);
-                if (!controllerReady)
-                {
-                    if (HasExited(process))
-                    {
-                        CrimsonX.Services.SimpleLogger.Log(
-                            $"[SingBox] the instance exited before its clash controller answered (code {ExitCodeOf(process)}); see the [sing-box.exe] lines above.");
-                        _sbPid = null;
-                        spawnedPid = null;
-                        return false;
-                    }
-                    // The clash API is only the statistics surface. A live engine with a
-                    // controller that is slow, blocked, or bound elsewhere must not be
-                    // killed: the tunnel itself can still carry traffic.
-                    CrimsonX.Services.SimpleLogger.Log(
-                        "[SingBox] the clash controller never answered, but sing-box is still running; keeping the instance and continuing without live statistics.");
-                }
-                CrimsonX.Services.SimpleLogger.Log($"[SingBox] started (pid={_sbPid}).");
-                return true;
-            }
             if (await AwaitExitNodeEstablishedAsync(process, ct, timeoutSeconds))
             {
                 CrimsonX.Services.ExitNodeChain.SetChainActive(true);
+                if (tunInbound) WatchTunEngineExit(process);
                 return true;
             }
             if (ct.IsCancellationRequested)
@@ -1248,6 +1234,7 @@ public partial class MainWindow
             spawnedPid = null;
             if (chained) await CrimsonX.Services.ExitNodeChain.WaitForProxyPortFreeAsync(2000);
             CrimsonX.Services.SingboxClashApi.ReallocateController();
+            await Task.Run(() => CrimsonX.Services.TunAdapterCleanup.RemoveOrphans(), ct);
             if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir, skipExitNode: true))) return false;
             var retry = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir));
             if (retry == null) return false;
@@ -1284,14 +1271,16 @@ public partial class MainWindow
             CrimsonX.Services.SimpleLogger.Log(
                 $"[ExitNode] The exit node was dropped; proxied traffic is back on xray 127.0.0.1:{CrimsonX.Services.ExitNodeChain.ActivePort}.");
             Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastExitNodeFailed, ToastKind.Error));
+            if (tunInbound) WatchTunEngineExit(retry);
             return true;
         }
         catch (Exception ex)
         {
             CrimsonX.Services.SimpleLogger.Log(ex);
-            if (spawnedPid != null)
+            int? orphan = spawnedPid ?? _sbPid;
+            if (orphan != null)
             {
-                try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(spawnedPid); } catch { }
+                try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(orphan); } catch { }
                 _sbPid = null;
             }
             return false;
@@ -1308,8 +1297,111 @@ public partial class MainWindow
         }
     }
 
+    private enum TunAttemptResult
+    {
+        Started,
+        Failed,
+        NameConflict
+    }
+
+    private async Task<TunAttemptResult> StartSingBoxTunInstanceAsync(CrimsonX.Models.AppConfig cfg, CancellationToken ct)
+    {
+        var capture = new EngineErrorCapture();
+        await Task.Run(() => CrimsonX.Services.TunAdapterCleanup.RemoveOrphans(), ct);
+        if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir), ct)) return TunAttemptResult.Failed;
+        var process = await Task.Run(() => ProcessService.StartProcessDirect(
+            GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir, true, capture.Feed), ct);
+        if (process == null) return TunAttemptResult.Failed;
+        _sbPid = process.Id;
+        try { await Task.Delay(350, ct); }
+        catch (OperationCanceledException)
+        {
+            try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+            _sbPid = null;
+            return TunAttemptResult.Failed;
+        }
+        if (HasExited(process))
+            return await FailTunAttemptAsync(process, capture, "[SingBox] the instance exited right after start", ct);
+        bool controllerReady = await Task.Run(() =>
+            ControllerIsListening(CrimsonX.Services.SingboxClashApi.Controller, 12000, process), ct);
+        bool tunInbound = string.Equals(cfg.LastXrayMode, "VPN Mode", StringComparison.OrdinalIgnoreCase);
+        if (!controllerReady)
+        {
+            if (HasExited(process))
+                return await FailTunAttemptAsync(process, capture, "[SingBox] the instance exited before its clash controller answered", ct);
+            if (tunInbound && await ExitsWithinAsync(ct, process, TunStartupGraceMs))
+                return await FailTunAttemptAsync(process, capture, "[SingBox] the instance exited while its TUN was still coming up", ct);
+            CrimsonX.Services.SimpleLogger.Log(
+                "[SingBox] the clash controller never answered, but sing-box is still running; keeping the instance and continuing without live statistics.");
+        }
+        CrimsonX.Services.SimpleLogger.Log($"[SingBox] started (pid={_sbPid}).");
+        if (tunInbound) WatchTunEngineExit(process);
+        return TunAttemptResult.Started;
+    }
+
+    private async Task<TunAttemptResult> FailTunAttemptAsync(global::System.Diagnostics.Process process, EngineErrorCapture capture, string reason, CancellationToken ct)
+    {
+        bool conflict = await WaitForTunNameConflictAsync(capture, ct);
+        CrimsonX.Services.SimpleLogger.Log(conflict
+            ? $"[SingBox] the TUN adapter name '{CrimsonX.Services.TunProfile.InterfaceName}' is held by a leftover adapter; the instance exited (code {ExitCodeOf(process)})."
+            : $"{reason} (code {ExitCodeOf(process)}); see the [sing-box.exe] lines above.");
+        try { await CrimsonX.Services.ProcessService.KillVpnProcessAsync(process.Id); } catch { }
+        _sbPid = null;
+        return conflict ? TunAttemptResult.NameConflict : TunAttemptResult.Failed;
+    }
+
+    // ── Sing-box TUN Watch ──
+
+    private sealed class EngineErrorCapture
+    {
+        private int _tunConflict;
+
+        public void Feed(string line)
+        {
+            if (CrimsonX.Services.TunAdapterCleanup.IsTunNameConflict(line))
+                System.Threading.Interlocked.Exchange(ref _tunConflict, 1);
+        }
+
+        public bool HasTunConflict => System.Threading.Volatile.Read(ref _tunConflict) != 0;
+    }
+
+    private static async Task<bool> WaitForTunNameConflictAsync(EngineErrorCapture capture, CancellationToken ct)
+    {
+        for (int i = 0; i < 6 && !capture.HasTunConflict; i++)
+        {
+            try { await Task.Delay(40, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+        }
+        return capture.HasTunConflict;
+    }
+
+    private void WatchTunEngineExit(global::System.Diagnostics.Process process)
+    {
+        try
+        {
+            int pid = process.Id;
+            process.EnableRaisingEvents = true;
+            process.Exited += (s, e) =>
+            {
+                int code = ExitCodeOf(process);
+                try { process.Dispose(); } catch { }
+                if (_sbPid != pid) return;
+                if (!_state.IsConnected && !_state.IsEngineRunning) return;
+                CrimsonX.Services.SimpleLogger.Log($"[SingBox] the TUN engine exited (code {code}); the tunnel is down.");
+                CrimsonX.Services.BackgroundTask.Run("sing-box exit", () =>
+                {
+                    StopAllEngines();
+                    Dispatcher.UIThread.Post(() => ShowToast(CrimsonX.Localization.AppStrings.ToastTunEngineExited, ToastKind.Error));
+                    return Task.CompletedTask;
+                });
+            };
+        }
+        catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+    }
+
     private async Task<bool> RetryProtonExitChainAsync(CrimsonX.Models.AppConfig cfg, int timeoutSeconds, CancellationToken ct)
     {
+        await Task.Run(() => CrimsonX.Services.TunAdapterCleanup.RemoveOrphans(), ct);
         if (!await Task.Run(() => CrimsonX.Services.SingboxConfigWriter.Write(cfg, cfg.SbDir), ct)) return false;
         var process = await Task.Run(() => ProcessService.StartProcessDirect(GetAppPath(@"Data\sing_box\sing-box.exe"), "run -c config.json", cfg.SbDir), ct);
         if (process == null) return false;
@@ -1537,7 +1629,6 @@ public partial class MainWindow
                     Activate();
                     CrimsonX.Controls.AnimatedBackground.Instance?.SetFocusState(true);
                     SetGraphAnimationPaused(false);
-                    CrimsonX.Controls.AnimatedBackground.Instance?.SetHomeTabActive(_homeTabActive);
                     sw.Stop();
                     if (sw.ElapsedMilliseconds > 150)
                         CrimsonX.Services.SimpleLogger.Log($"[UI] restoring the window from the tray took {sw.ElapsedMilliseconds} ms (state {_restoreState})");

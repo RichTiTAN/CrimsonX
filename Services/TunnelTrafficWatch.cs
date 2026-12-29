@@ -14,7 +14,9 @@ namespace CrimsonX.Services
 {
     internal static class TunnelTrafficWatch
     {
-        internal const int ActivityBytes = 4096;
+        internal const double FlowingBytesPerSec = 5000;
+
+        internal const double FlowingDownloadBytesPerSec = 1000;
 
         private const double TickSeconds = 1.5;
 
@@ -34,6 +36,8 @@ namespace CrimsonX.Services
             public long Sent;
 
             public long Received;
+
+            public long AtMs;
         }
 
         internal static double BytesPerSec
@@ -41,14 +45,21 @@ namespace CrimsonX.Services
             get { lock (Sync) return _bytesPerSecond; }
         }
 
-        internal static void RecordThroughput(long bytesInTick)
+        internal static bool IsFlowing(double uploadBytesPerSec, double downloadBytesPerSec)
+            => downloadBytesPerSec >= FlowingDownloadBytesPerSec
+            && downloadBytesPerSec + uploadBytesPerSec >= FlowingBytesPerSec;
+
+        internal static void RecordThroughput(long uploadBytesInTick, long downloadBytesInTick)
         {
-            if (bytesInTick <= 0) return;
-            double instant = bytesInTick / TickSeconds;
+            long total = uploadBytesInTick + downloadBytesInTick;
+            if (total <= 0) return;
+            double instant = total / TickSeconds;
+            double uploadRate = uploadBytesInTick / TickSeconds;
+            double downloadRate = downloadBytesInTick / TickSeconds;
             lock (Sync)
             {
                 _bytesPerSecond = _bytesPerSecond <= 0 ? instant : (_bytesPerSecond + instant) / 2;
-                if (bytesInTick >= ActivityBytes) _lastActivityTicks = DateTime.UtcNow.Ticks;
+                if (IsFlowing(uploadRate, downloadRate)) _lastActivityTicks = DateTime.UtcNow.Ticks;
             }
         }
 
@@ -66,14 +77,28 @@ namespace CrimsonX.Services
                 received = stats.BytesReceived;
             }
             catch { return; }
+            long at = Environment.TickCount64;
             lock (Sync)
             {
-                if (Interfaces.TryGetValue(key, out var previous) && previous.Address == localIp)
+                if (Interfaces.TryGetValue(key, out var previous))
                 {
-                    long delta = Math.Max(0, sent - previous.Sent) + Math.Max(0, received - previous.Received);
-                    if (delta >= ActivityBytes) _lastActivityTicks = DateTime.UtcNow.Ticks;
+                    if (previous.Address == localIp && previous.AtMs > 0)
+                    {
+                        double seconds = (at - previous.AtMs) / 1000d;
+                        if (seconds > 0.1)
+                        {
+                            double uploadRate = Math.Max(0, sent - previous.Sent) / seconds;
+                            double downloadRate = Math.Max(0, received - previous.Received) / seconds;
+                            if (IsFlowing(uploadRate, downloadRate)) _lastActivityTicks = DateTime.UtcNow.Ticks;
+                        }
+                    }
+                    previous.Address = localIp;
+                    previous.Sent = sent;
+                    previous.Received = received;
+                    previous.AtMs = at;
+                    return;
                 }
-                Interfaces[key] = new InterfaceSample { Address = localIp, Sent = sent, Received = received };
+                Interfaces[key] = new InterfaceSample { Address = localIp, Sent = sent, Received = received, AtMs = at };
             }
         }
 

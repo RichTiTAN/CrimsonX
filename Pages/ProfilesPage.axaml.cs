@@ -138,7 +138,26 @@ public partial class ProfilesPage : UserControl
         list.Clear();
         foreach (var profile in normalized) list.Add(profile);
         ConnectionProfileService.SaveProfiles();
-        RefreshList();
+        ApplyReorderedRows();
+    }
+
+    private void ApplyReorderedRows()
+    {
+        var wanted = ConnectionProfileService.Profiles.Select(profile => profile.Id).ToList();
+        if (wanted.Count != _rows.Count) { RefreshList(); return; }
+        for (int slot = 0; slot < wanted.Count; slot++)
+        {
+            if (string.Equals(_rows[slot].ProfileId, wanted[slot], StringComparison.Ordinal)) continue;
+            int from = -1;
+            for (int i = slot + 1; i < _rows.Count; i++)
+            {
+                if (!string.Equals(_rows[i].ProfileId, wanted[slot], StringComparison.Ordinal)) continue;
+                from = i;
+                break;
+            }
+            if (from < 0) { RefreshList(); return; }
+            _rows.Move(from, slot);
+        }
     }
 
     internal void ReleaseTransientData()
@@ -213,20 +232,40 @@ public partial class ProfilesPage : UserControl
         if (!_isReady) return;
         var profiles = ConnectionProfileService.Profiles;
         string active = ConnectionProfileService.ActiveId;
-        _rows.Clear();
-        foreach (var profile in profiles)
+        if (!RowsMatch(profiles, active))
         {
-            _rows.Add(new ProfileViewModel
+            _rows.Clear();
+            foreach (var profile in profiles)
             {
-                ProfileId = profile.Id,
-                Name = profile.Name,
-                ColorBrush = BrushFor(profile.Color),
-                IsActive = string.Equals(profile.Id, active, StringComparison.Ordinal),
-                IsPinned = profile.IsPinned,
-                CanDelete = !profile.IsBuiltIn
-            });
+                _rows.Add(new ProfileViewModel
+                {
+                    ProfileId = profile.Id,
+                    Name = profile.Name,
+                    ColorBrush = BrushFor(profile.Color),
+                    IsActive = string.Equals(profile.Id, active, StringComparison.Ordinal),
+                    IsPinned = profile.IsPinned,
+                    CanDelete = !profile.IsBuiltIn
+                });
+            }
         }
         RehostOpenEditor();
+    }
+
+    private bool RowsMatch(System.Collections.Generic.IReadOnlyList<ConnectionProfile> profiles, string active)
+    {
+        if (profiles.Count != _rows.Count) return false;
+        for (int i = 0; i < profiles.Count; i++)
+        {
+            var profile = profiles[i];
+            var row = _rows[i];
+            if (!string.Equals(row.ProfileId, profile.Id, StringComparison.Ordinal)) return false;
+            if (!string.Equals(row.Name, profile.Name, StringComparison.Ordinal)) return false;
+            if (!ReferenceEquals(row.ColorBrush, BrushFor(profile.Color))) return false;
+            if (row.IsActive != string.Equals(profile.Id, active, StringComparison.Ordinal)) return false;
+            if (row.IsPinned != profile.IsPinned) return false;
+            if (row.CanDelete != !profile.IsBuiltIn) return false;
+        }
+        return true;
     }
 
     private void RehostOpenEditor()
@@ -588,9 +627,9 @@ public partial class ProfilesPage : UserControl
 
     private void FillProtonCombo(string comboName, string? country)
     {
-        string current = ConnectionProfileService.NormalizeCountry(country);
-        var values = new List<string> { ProfilePaths.RandomLocation };
-        var labels = new List<string> { AS.ProfilesLocationRandom };
+        string current = ConnectionProfileService.NormalizeProtonCountry(country);
+        var values = new List<string> { ProfilePaths.RandomLocation, ProfilePaths.AutoLocation };
+        var labels = new List<string> { AS.ProfilesLocationRandom, AS.ProfilesLocationAuto };
         foreach (string code in ProtonLocations.DisplayOrder(ProtonLocations.Codes, AS.IsPersian))
         {
             values.Add(code);

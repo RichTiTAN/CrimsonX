@@ -114,21 +114,23 @@ namespace CrimsonX.Services
                 case "vmess":
                 {
                     var node = (settings?["vnext"] as JArray)?.OfType<JObject>().FirstOrDefault();
-                    if (!ServerPort(node, sb, out string serverError)) { error = serverError; return null; }
                     var user = (node?["users"] as JArray)?.OfType<JObject>().FirstOrDefault();
-                    string id = user?["id"]?.ToString() ?? "";
+                    string address = FirstNonEmpty(node?["address"]?.ToString() ?? "", settings?["address"]?.ToString() ?? "");
+                    int port = node?["port"] != null ? IntOf(node, "port") : IntOf(settings, "port");
+                    if (!ServerPort(address, port, sb, out string serverError)) { error = serverError; return null; }
+                    string id = FirstNonEmpty(user?["id"]?.ToString() ?? "", settings?["id"]?.ToString() ?? "");
                     if (id.Length == 0) { error = $"{protocol} outbound has no user id"; return null; }
                     sb["type"] = protocol;
                     sb["uuid"] = id;
                     if (protocol == "vless")
                     {
-                        string flow = user["flow"]?.ToString() ?? "";
+                        string flow = FirstNonEmpty(user?["flow"]?.ToString() ?? "", settings?["flow"]?.ToString() ?? "");
                         if (flow.Length > 0) sb["flow"] = flow;
                     }
                     else
                     {
-                        sb["alter_id"] = IntOf(user, "alterId");
-                        sb["security"] = NonEmpty(user["security"]) ?? "auto";
+                        sb["alter_id"] = node == null ? 0 : IntOf(user, "alterId");
+                        sb["security"] = NonEmpty(user?["security"]) ?? NonEmpty(settings?["security"]) ?? "auto";
                     }
                     break;
                 }
@@ -138,18 +140,21 @@ namespace CrimsonX.Services
                 case "http":
                 {
                     var node = (settings?["servers"] as JArray)?.OfType<JObject>().FirstOrDefault();
-                    if (!ServerPort(node, sb, out string serverError)) { error = serverError; return null; }
+                    var user = (node?["users"] as JArray)?.OfType<JObject>().FirstOrDefault();
+                    string address = FirstNonEmpty(node?["address"]?.ToString() ?? "", settings?["address"]?.ToString() ?? "");
+                    int port = node?["port"] != null ? IntOf(node, "port") : IntOf(settings, "port");
+                    if (!ServerPort(address, port, sb, out string serverError)) { error = serverError; return null; }
                     sb["type"] = protocol;
                     if (protocol == "trojan")
                     {
-                        string password = node["password"]?.ToString() ?? "";
+                        string password = FirstNonEmpty(node?["password"]?.ToString() ?? "", settings?["password"]?.ToString() ?? "");
                         if (password.Length == 0) { error = "trojan outbound has no password"; return null; }
                         sb["password"] = password;
                     }
                     else if (protocol == "shadowsocks")
                     {
-                        string method   = node["method"]?.ToString() ?? "";
-                        string password = node["password"]?.ToString() ?? "";
+                        string method   = FirstNonEmpty(node?["method"]?.ToString() ?? "", settings?["method"]?.ToString() ?? "");
+                        string password = FirstNonEmpty(node?["password"]?.ToString() ?? "", settings?["password"]?.ToString() ?? "");
                         if (method.Length == 0 || password.Length == 0) { error = "shadowsocks outbound has no method or password"; return null; }
                         sb["method"]   = method;
                         sb["password"] = password;
@@ -157,9 +162,10 @@ namespace CrimsonX.Services
                     else
                     {
                         if (protocol == "socks") sb["version"] = "5";
-                        var user = (node["users"] as JArray)?.OfType<JObject>().FirstOrDefault();
-                        string username = FirstNonEmpty(user?["user"]?.ToString() ?? "", user?["username"]?.ToString() ?? "");
-                        string password = FirstNonEmpty(user?["pass"]?.ToString() ?? "", user?["password"]?.ToString() ?? "");
+                        string username = FirstNonEmpty(FirstNonEmpty(user?["user"]?.ToString() ?? "", user?["username"]?.ToString() ?? ""),
+                            FirstNonEmpty(settings?["user"]?.ToString() ?? "", settings?["username"]?.ToString() ?? ""));
+                        string password = FirstNonEmpty(FirstNonEmpty(user?["pass"]?.ToString() ?? "", user?["password"]?.ToString() ?? ""),
+                            FirstNonEmpty(settings?["pass"]?.ToString() ?? "", settings?["password"]?.ToString() ?? ""));
                         if (username.Length > 0) sb["username"] = username;
                         if (password.Length > 0) sb["password"] = password;
                     }
@@ -208,18 +214,24 @@ namespace CrimsonX.Services
             if (!BuildSingboxTransport(stream, sb, out string transportError)) { error = transportError; return null; }
             if (protocol == "hysteria" && sb["tls"] == null)
                 sb["tls"] = new JObject { ["enabled"] = true };
-            BuildSingboxMux(xray["mux"] as JObject, sb);
+            BuildSingboxMux(settings?["multiplex"] as JObject ?? xray["mux"] as JObject, sb);
             return sb;
         }
 
         private static bool ServerPort(JObject node, JObject sb, out string error)
+            => ServerPort(node?["address"]?.ToString() ?? "", IntOf(node, "port"), sb, out error);
+
+        private static bool ServerPort(string address, int port, JObject sb, out string error)
         {
             error = "";
-            string address = node?["address"]?.ToString() ?? "";
-            int    port    = IntOf(node, "port");
-            if (address.Length == 0 || port <= 0)
+            if (string.IsNullOrEmpty(address) || port <= 0)
             {
                 error = "this outbound has no usable server address";
+                return false;
+            }
+            if (port > 65535)
+            {
+                error = "this outbound has no usable port";
                 return false;
             }
             sb["server"]      = address;
@@ -353,12 +365,16 @@ namespace CrimsonX.Services
 
         private static void BuildSingboxMux(JObject mux, JObject sb)
         {
-            if (mux == null || !BoolOf(mux, "enabled", false)) return;
+            if (mux == null) return;
+            if (mux["enabled"] != null && mux["enabled"]!.Type == JTokenType.Boolean && !mux["enabled"]!.Value<bool>()) return;
+            int streams = mux["maxInnerConns"] != null
+                ? IntOf(mux, "maxInnerConns")
+                : mux["concurrency"] != null ? IntOf(mux, "concurrency") : IntOf(mux, "maxStreams", 8);
             sb["multiplex"] = new JObject
             {
                 ["enabled"]     = true,
                 ["protocol"]    = NonEmpty(mux["protocol"]) ?? "h2mux",
-                ["max_streams"] = IntOf(mux, "maxStreams", 8),
+                ["max_streams"] = streams > 0 ? streams : 8,
                 ["padding"]     = BoolOf(mux, "padding", false)
             };
         }
@@ -721,6 +737,12 @@ namespace CrimsonX.Services
             foreach (var rawHop in source)
             {
                 var hop = (JObject)rawHop.DeepClone();
+                XrayOutboundFormat.Normalize(hop);
+                if (XrayOutboundFormat.Endpoint(hop).Port > 65535)
+                {
+                    error = "this outbound has no usable port";
+                    return false;
+                }
                 string tag = hop["tag"]?.ToString() ?? "";
                 if (tag.Length == 0) tag = "hop" + order.Count;
                 hop["tag"] = tag;
@@ -798,6 +820,7 @@ namespace CrimsonX.Services
             for (int i = 0; i < hops.Count; i++)
             {
                 var hop = (JObject)hops[i].DeepClone();
+                XrayOutboundFormat.Normalize(hop);
                 hop["tag"] = "hop-" + i;
                 hop.Remove("proxySettings");
                 if (hop["streamSettings"] is not JObject stream)
@@ -1315,7 +1338,14 @@ namespace CrimsonX.Services
                 error = "this config holds no xray outbound";
                 return false;
             }
-            outbound = (JObject)candidate.DeepClone();
+            var picked = (JObject)candidate.DeepClone();
+            XrayOutboundFormat.Normalize(picked);
+            if (XrayOutboundFormat.Endpoint(picked).Port > 65535)
+            {
+                error = "this outbound has no usable port";
+                return false;
+            }
+            outbound = picked;
             return true;
         }
 
@@ -1451,6 +1481,11 @@ namespace CrimsonX.Services
                 error = "this outbound has no usable server address";
                 return null;
             }
+            if (type != "wireguard" && port > 65535)
+            {
+                error = "this outbound has no usable port";
+                return null;
+            }
             var xray = new JObject();
             var settings = new JObject();
             switch (type)
@@ -1459,52 +1494,31 @@ namespace CrimsonX.Services
                 {
                     string uuid = sb["uuid"]?.ToString() ?? "";
                     if (uuid.Length == 0) { error = "vless outbound has no uuid"; return null; }
-                    var user = new JObject { ["id"] = uuid, ["encryption"] = "none" };
+                    settings["address"] = server;
+                    settings["port"] = port;
+                    settings["id"] = uuid;
+                    settings["encryption"] = "none";
                     string flow = sb["flow"]?.ToString() ?? "";
-                    if (flow.Length > 0) user["flow"] = flow;
-                    settings["vnext"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["address"] = server,
-                            ["port"]    = port,
-                            ["users"]   = new JArray { user }
-                        }
-                    };
+                    if (flow.Length > 0) settings["flow"] = flow;
                     break;
                 }
                 case "vmess":
                 {
                     string uuid = sb["uuid"]?.ToString() ?? "";
                     if (uuid.Length == 0) { error = "vmess outbound has no uuid"; return null; }
-                    settings["vnext"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["address"] = server,
-                            ["port"]    = port,
-                            ["users"]   = new JArray
-                            {
-                                new JObject
-                                {
-                                    ["id"]       = uuid,
-                                    ["alterId"]  = IntOf(sb, "alter_id"),
-                                    ["security"] = NonEmpty(sb["security"]) ?? "auto",
-                                    ["level"]    = 0
-                                }
-                            }
-                        }
-                    };
+                    settings["address"] = server;
+                    settings["port"] = port;
+                    settings["id"] = uuid;
+                    settings["security"] = NonEmpty(sb["security"]) ?? "auto";
                     break;
                 }
                 case "trojan":
                 {
                     string password = sb["password"]?.ToString() ?? "";
                     if (password.Length == 0) { error = "trojan outbound has no password"; return null; }
-                    settings["servers"] = new JArray
-                    {
-                        new JObject { ["address"] = server, ["port"] = port, ["password"] = password }
-                    };
+                    settings["address"] = server;
+                    settings["port"] = port;
+                    settings["password"] = password;
                     break;
                 }
                 case "shadowsocks":
@@ -1516,37 +1530,21 @@ namespace CrimsonX.Services
                         error = "shadowsocks outbound has no method / password";
                         return null;
                     }
-                    var serverObj = new JObject
-                    {
-                        ["address"]  = server,
-                        ["port"]     = port,
-                        ["method"]   = method,
-                        ["password"] = password
-                    };
-                    string plugin = sb["plugin"]?.ToString() ?? "";
-                    if (plugin.Length > 0)
-                    {
-                        serverObj["plugin"] = plugin;
-                        string opts = sb["plugin_opts"]?.ToString() ?? "";
-                        if (opts.Length > 0) serverObj["plugin_opts"] = opts;
-                    }
-                    settings["servers"] = new JArray { serverObj };
+                    settings["address"] = server;
+                    settings["port"] = port;
+                    settings["method"] = method;
+                    settings["password"] = password;
                     break;
                 }
                 case "socks":
                 case "http":
                 {
-                    var serverObj = new JObject { ["address"] = server, ["port"] = port };
+                    settings["address"] = server;
+                    settings["port"] = port;
                     string user = sb["username"]?.ToString() ?? "";
                     string pass = sb["password"]?.ToString() ?? "";
-                    if (user.Length > 0 || pass.Length > 0)
-                    {
-                        serverObj["users"] = new JArray
-                        {
-                            new JObject { ["user"] = user, ["pass"] = pass, ["level"] = 0 }
-                        };
-                    }
-                    settings["servers"] = new JArray { serverObj };
+                    if (user.Length > 0) settings["user"] = user;
+                    if (pass.Length > 0) settings["pass"] = pass;
                     break;
                 }
                 case "hysteria2":
@@ -1619,9 +1617,7 @@ namespace CrimsonX.Services
                         string host    = FirstNonEmpty(item["address"]?.ToString() ?? "", item["server"]?.ToString() ?? "");
                         int    peerPort = IntOf(item, "port", IntOf(item, "server_port"));
                         if (host.Length == 0 || peerPort <= 0) continue;
-                        string endpoint = host.Contains(':') && !host.StartsWith("[")
-                            ? $"[{host}]:{peerPort}"
-                            : $"{host}:{peerPort}";
+                        string endpoint = $"{XrayOutboundFormat.BracketedHost(host)}:{peerPort}";
                         var peer = new JObject { ["endpoint"] = endpoint, ["publicKey"] = publicKey };
                         string preShared = FirstNonEmpty(item["pre_shared_key"]?.ToString() ?? "", item["preSharedKey"]?.ToString() ?? "");
                         if (preShared.Length > 0) peer["preSharedKey"] = preShared;
@@ -1654,10 +1650,13 @@ namespace CrimsonX.Services
             string tag = sb["tag"]?.ToString() ?? "";
             if (tag.Length > 0) xray["tag"] = tag;
             xray["protocol"] = type == "hysteria2" ? "hysteria" : type;
+            if (type == "vless" || type == "vmess")
+            {
+                var multiplex = BuildMux(sb);
+                if (multiplex != null) settings["multiplex"] = multiplex;
+            }
             xray["settings"] = settings;
             if (stream.Count > 0) xray["streamSettings"] = stream;
-            var mux = BuildMux(sb);
-            if (mux != null) xray["mux"] = mux;
             return xray;
         }
 
@@ -1815,13 +1814,8 @@ namespace CrimsonX.Services
         private static JObject? BuildMux(JObject sb)
         {
             if (sb["multiplex"] is not JObject mux || !BoolOf(mux, "enabled", true)) return null;
-            return new JObject
-            {
-                ["enabled"]    = true,
-                ["protocol"]   = NonEmpty(mux["protocol"]) ?? "h2mux",
-                ["maxStreams"] = IntOf(mux, "max_streams", 8),
-                ["padding"]    = BoolOf(mux, "padding", false)
-            };
+            int streams = IntOf(mux, "max_streams", 8);
+            return new JObject { ["maxInnerConns"] = streams > 0 ? streams : 8 };
         }
 
         private static JObject? RawObject(JToken? token)

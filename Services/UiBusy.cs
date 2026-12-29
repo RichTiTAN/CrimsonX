@@ -17,7 +17,7 @@ namespace CrimsonX.Services
 
         private const int SlowScopeMs = 200;
 
-        private static string _current = "";
+        private static volatile string _current = "";
 
         public static IDisposable Scope(string name)
         {

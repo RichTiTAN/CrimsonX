@@ -1,6 +1,8 @@
 # Transports
 
-CrimsonX reads share links using the v2rayN conventions (`type`, `path`, `host`, `sni`, `fp`, `alpn`, `serviceName`, `headerType`, `pbk`, `sid`, `spx`, `flow`, `fm`). Xray itself defines no link format, so these are the names every panel and client emits.
+**English** · [فارسی](Transports_fa.md) · [简体中文](Transports_zh.md) · [Русский](Transports_ru.md)
+
+CrimsonX reads share links using the v2rayN conventions (`type`, `path`, `host`, `sni`, `fp`, `alpn`, `serviceName`, `headerType`, `pbk`, `sid`, `spx`, `flow`, `fm`), plus `h2Params` for XHTTP and a `mux` JSON for VLESS/VMess multiplex. Xray itself defines no link format, so these are the names every panel and client emits.
 
 Stream settings are written as `method`. Configs that still carry the legacy `network` field keep working, because every reader accepts both.
 
@@ -12,12 +14,27 @@ Stream settings are written as `method`. Configs that still carry the legacy `ne
 | `ws` | yes | `path` + `host`; there is no early-data field |
 | `grpc` | yes | `serviceName` (`path` is accepted as its alias), `authority`, `mode=multi` → `multiMode` |
 | `httpupgrade` | yes | `path` + `host` |
-| `xhttp` / `splithttp` | yes | both names are read; written as `xhttp` with `path`, `host`, `mode`, `extra` |
+| `xhttp` / `splithttp` | yes | both names are read; written as `xhttp` with `path`, `host`, `mode`, `extra`, `h2Params` |
 | `kcp` / `mkcp` | yes | `mtu`, `tti`, `uplinkCapacity` (`up`), `downlinkCapacity` (`down`), `cwndMultiplier`, `maxSendingWindow`; the old `header`/`seed` fields are dropped because FinalMask owns them now |
 | `masque` | yes | through the `masque://` scheme below |
 | `h2`, `h3`, `http`, `quic` | no | removed from Xray and folded into `http`; use `xhttp` with `alpn=h2` or `alpn=h3` |
 
 `hysteria` and `xdrive` exist in Xray but have no share-link syntax in CrimsonX, so they only arrive as custom configs; they are still classified as UDP-like and TCP-like (UDP-like when `alpn` contains `h3`) for the context checks below.
+
+## Final masks
+
+`fm=` (or `streamSettings.finalmask`) is carried byte for byte. The bundled core accepts these mask types:
+
+| Slot | Types |
+|------|-------|
+| `tcp` | `filter`, `header-custom`, `proxy-protocol`, `fragment`, `sudoku`, `xmc` |
+| `udp` | `filter`, `header-custom`, `mkcp-legacy`, `noise`, `salamander`, `sudoku`, `xdns`, `xicmp`, `realm`, `udphop`, `turn` |
+
+The DPI bypass presets write `fragment` (LIGHT, BALANCED, STRONG) and `turn` built from the TURN servers, user and password stored in the settings panel (TURN, UDP dials only, and only once all three fields are filled). Outbounds dialed through WARP are not masked - the DPI only sees the WARP tunnel, and WARP keeps its own DPI bypass.
+
+## VLESS/VMess multiplex
+
+Mux is a `settings.multiplex` block on VLESS and VMess outbounds (`maxInnerConns`, `xudpMaxInnerConns`, `maxReuseTimes`, `xudpMaxReuseTimes`, `xudpProxyUDP443`). The Config Builder writes it as a `mux` JSON link parameter, and a legacy `outbounds[].mux` object is lifted into `settings.multiplex` when a config is read.
 
 Where each transport can be used:
 

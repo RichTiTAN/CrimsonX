@@ -21,6 +21,7 @@ namespace CrimsonX.Models
 
         public const string AllLocations = "ALL";
         public const string RandomLocation = "";
+        public const string AutoLocation = "AUTO";
     }
 
     public sealed class ConnectionProfile

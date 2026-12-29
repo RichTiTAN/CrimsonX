@@ -23,6 +23,7 @@ namespace CrimsonX.Services
         private sealed class ProfileStore
         {
             public bool Seeded { get; set; }
+            public int Schema { get; set; }
             public List<ConnectionProfile> Profiles { get; set; } = new List<ConnectionProfile>();
             public string ActiveId { get; set; } = "";
             public ProfileSnapshot? Baseline { get; set; }
@@ -46,6 +47,8 @@ namespace CrimsonX.Services
         public const string ProtonOnlyId = "builtin-proton";
 
         private const int DefaultBuiltInCount = 5;
+
+        private const int ProfileSchema = 1;
 
         internal static readonly string[] LocationOptions = { "ALL", "North America", "South America", "Europe", "Asia", "Africa", "Oceania" };
 
@@ -112,11 +115,22 @@ namespace CrimsonX.Services
             {
                 SeedDefaults();
                 _store.Seeded = true;
+                _store.Schema = ProfileSchema;
                 SaveStore();
             }
-            else if (EnsureBuiltIns() || normalizedChanged)
+            else
             {
-                SaveStore();
+                bool migrated = false;
+                if (_store.Schema < ProfileSchema)
+                {
+                    UpgradeAutoProton(_store.Profiles);
+                    _store.Schema = ProfileSchema;
+                    migrated = true;
+                }
+                if (EnsureBuiltIns() || normalizedChanged || migrated)
+                {
+                    SaveStore();
+                }
             }
             if (!string.IsNullOrEmpty(_store.ActiveId) && _store.Profiles.All(profile => profile.Id != _store.ActiveId))
                 ClearActiveLocked();
@@ -133,13 +147,31 @@ namespace CrimsonX.Services
             profile.Entry.Location = NormalizeLocation(profile.Entry.Location);
             profile.Entry.Engine = NormalizeEngine(profile.Entry.Engine);
             profile.Entry.Config ??= "";
-            profile.Entry.ProtonCountry = NormalizeCountry(profile.Entry.ProtonCountry);
+            profile.Entry.ProtonCountry = NormalizeProtonCountry(profile.Entry.ProtonCountry);
             profile.Middle.Path = NormalizeMiddlePath(profile.Middle.Path, profile.Entry.Path);
             profile.Middle.Config ??= "";
             profile.Exit.Path = NormalizeExitPath(profile.Exit.Path, profile.Entry.Path);
             profile.Exit.Location = NormalizeCountry(profile.Exit.Location);
             profile.Exit.Config ??= "";
-            profile.Exit.ProtonCountry = NormalizeCountry(profile.Exit.ProtonCountry);
+            profile.Exit.ProtonCountry = NormalizeProtonCountry(profile.Exit.ProtonCountry);
+        }
+
+        private static void UpgradeAutoProton(IReadOnlyList<ConnectionProfile> profiles)
+        {
+            if (profiles == null) return;
+            for (int i = 0; i < profiles.Count; i++)
+            {
+                var profile = profiles[i];
+                if (profile == null || !profile.IsBuiltIn) continue;
+                if (profile.Exit != null
+                    && profile.Exit.Path == ProfilePaths.Proton
+                    && NormalizeProtonCountry(profile.Exit.ProtonCountry).Length == 0)
+                    profile.Exit.ProtonCountry = ProfilePaths.AutoLocation;
+                if (profile.Entry != null
+                    && profile.Entry.Path == ProfilePaths.Proton
+                    && NormalizeProtonCountry(profile.Entry.ProtonCountry).Length == 0)
+                    profile.Entry.ProtonCountry = ProfilePaths.AutoLocation;
+            }
         }
 
         private static void SeedDefaults() => InsertMissingBuiltIns(_store.Profiles);
@@ -203,7 +235,7 @@ namespace CrimsonX.Services
                     IsBuiltIn = true,
                     Entry = new ProfileEntryNode { Path = ProfilePaths.Warp, Engine = WarpEngines.Usque },
                     Middle = new ProfileMiddleNode { Path = ProfilePaths.None },
-                    Exit = new ProfileExitNode { Path = ProfilePaths.Proton }
+                    Exit = new ProfileExitNode { Path = ProfilePaths.Proton, ProtonCountry = ProfilePaths.AutoLocation }
                 },
                 new ConnectionProfile
                 {
@@ -223,7 +255,7 @@ namespace CrimsonX.Services
                     IsBuiltIn = true,
                     Entry = new ProfileEntryNode { Path = ProfilePaths.Default, Location = ProfilePaths.AllLocations },
                     Middle = new ProfileMiddleNode { Path = ProfilePaths.None },
-                    Exit = new ProfileExitNode { Path = ProfilePaths.Proton }
+                    Exit = new ProfileExitNode { Path = ProfilePaths.Proton, ProtonCountry = ProfilePaths.AutoLocation }
                 },
                 new ConnectionProfile
                 {
@@ -231,7 +263,7 @@ namespace CrimsonX.Services
                     Name = AS.ProfilesProtonOnly,
                     Color = Color(4),
                     IsBuiltIn = true,
-                    Entry = new ProfileEntryNode { Path = ProfilePaths.Proton },
+                    Entry = new ProfileEntryNode { Path = ProfilePaths.Proton, ProtonCountry = ProfilePaths.AutoLocation },
                     Middle = new ProfileMiddleNode { Path = ProfilePaths.None },
                     Exit = new ProfileExitNode { Path = ProfilePaths.None }
                 }
@@ -336,6 +368,13 @@ namespace CrimsonX.Services
         public static string NormalizeCountry(string? country)
         {
             string text = (country ?? "").Trim().ToUpperInvariant();
+            return text.Length == 2 ? text : "";
+        }
+
+        public static string NormalizeProtonCountry(string? country)
+        {
+            string text = (country ?? "").Trim().ToUpperInvariant();
+            if (text == ProfilePaths.AutoLocation) return ProfilePaths.AutoLocation;
             return text.Length == 2 ? text : "";
         }
         public static async Task<bool> ApplyAsync(string? profileId)
@@ -512,7 +551,8 @@ namespace CrimsonX.Services
             string exitPath = NormalizeExitPath(profile.Exit?.Path, entryPath);
             if (entryPath == ProfilePaths.Proton)
             {
-                string country = NormalizeCountry(profile.Entry?.ProtonCountry);
+                string country = NormalizeProtonCountry(profile.Entry?.ProtonCountry);
+                if (ProtonAutoPicker.IsAuto(country)) country = await ProtonAutoPicker.SeedCountryAsync(cfg, CancellationToken.None).ConfigureAwait(true);
                 string config = await BuildProtonEntryAsync(cfg, country, window).ConfigureAwait(true);
                 if (config.Length == 0) return null;
                 resolved.EntryProtonConfig = config;
@@ -526,7 +566,8 @@ namespace CrimsonX.Services
             }
             else if (exitPath == ProfilePaths.Proton)
             {
-                string country = NormalizeCountry(profile.Exit?.ProtonCountry);
+                string country = NormalizeProtonCountry(profile.Exit?.ProtonCountry);
+                if (ProtonAutoPicker.IsAuto(country)) country = await ProtonAutoPicker.SeedCountryAsync(cfg, CancellationToken.None).ConfigureAwait(true);
                 if (country.Length == 0)
                 {
                     country = await PickRandomProtonAsync(cfg, window).ConfigureAwait(true);
@@ -647,7 +688,7 @@ namespace CrimsonX.Services
             {
                 if (CountryExitFeed.Nodes.Count == 0)
                 {
-                    try { await CountryExitFeed.EnsureFreshAsync(cfg).ConfigureAwait(false); }
+                    try { await CountryExitFeed.EnsureFreshAsync(cfg, ct).ConfigureAwait(false); }
                     catch (Exception ex) { SimpleLogger.Log(ex); }
                 }
                 var nodes = CountryExitFeed.Nodes;
@@ -666,7 +707,7 @@ namespace CrimsonX.Services
                     notes.Add($"exit DEFAULT -> {picked.Code}");
                 }
             }
-            else if (exit == ProfilePaths.Proton && NormalizeCountry(profile.Exit?.ProtonCountry).Length == 0)
+            else if (exit == ProfilePaths.Proton && NormalizeProtonCountry(profile.Exit?.ProtonCountry).Length == 0)
             {
                 var codes = ProtonLocations.Codes;
                 if (codes.Count == 0)
@@ -682,30 +723,43 @@ namespace CrimsonX.Services
                     notes.Add($"exit PROTON -> {pick}");
                 }
             }
-            if (entry == ProfilePaths.Proton && NormalizeCountry(profile.Entry?.ProtonCountry).Length == 0)
+            if (entry == ProfilePaths.Proton)
             {
-                var codes = ProtonLocations.Codes;
-                if (codes.Count == 0)
+                string entryCountry = NormalizeProtonCountry(profile.Entry?.ProtonCountry);
+                bool auto = ProtonAutoPicker.IsAuto(entryCountry);
+                if (auto || entryCountry.Length == 0)
                 {
-                    try { await ProtonLocations.EnsureLoadedAsync(cfg, ct).ConfigureAwait(false); }
-                    catch (Exception ex) { SimpleLogger.Log(ex); }
-                    codes = ProtonLocations.Codes;
-                }
-                if (codes.Count > 0)
-                {
-                    string pick = codes[Random.Shared.Next(codes.Count)];
-                    try
+                    var codes = ProtonLocations.Codes;
+                    if (codes.Count == 0)
                     {
-                        var config = await ProtonExitSource.EntryConfigAsync(cfg, pick, ct).ConfigureAwait(false);
-                        string raw = config?.Config ?? "";
-                        if (raw.Length > 0)
+                        try { await ProtonLocations.EnsureLoadedAsync(cfg, ct).ConfigureAwait(false); }
+                        catch (Exception ex) { SimpleLogger.Log(ex); }
+                        codes = ProtonLocations.Codes;
+                    }
+                    if (codes.Count > 0)
+                    {
+                        string pick = entryCountry.Length == 0 ? codes[Random.Shared.Next(codes.Count)] : "";
+                        if (auto)
                         {
-                            cfg.CustomConfig2 = raw;
-                            notes.Add($"entry PROTON -> {pick}");
+                            var best = await ProtonAutoPicker.PickAsync(cfg, throughTunnel: false, ct).ConfigureAwait(false);
+                            pick = best?.Country ?? await ProtonAutoPicker.SeedCountryAsync(cfg, ct).ConfigureAwait(false);
+                        }
+                        if (pick.Length > 0)
+                        {
+                            try
+                            {
+                                var config = await ProtonExitSource.EntryConfigAsync(cfg, pick, ct).ConfigureAwait(false);
+                                string raw = config?.Config ?? "";
+                                if (raw.Length > 0)
+                                {
+                                    cfg.CustomConfig2 = raw;
+                                    notes.Add($"entry PROTON -> {pick}");
+                                }
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex) { SimpleLogger.Log($"[Profiles] the Proton entry could not be re-rolled: {ex.Message}"); }
                         }
                     }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) { SimpleLogger.Log($"[Profiles] the Proton entry could not be re-rolled: {ex.Message}"); }
                 }
             }
             if (notes.Count == 0) return;
@@ -716,6 +770,42 @@ namespace CrimsonX.Services
             if (window == null) return;
             try { window.SaveConfig(); }
             catch (Exception ex) { SimpleLogger.Log(ex); }
+        }
+
+        internal static async Task<bool> ResolveProtonAutoExitForConnectAsync(AppConfig? cfg, CancellationToken ct = default)
+        {
+            if (cfg == null) return false;
+            EnsureLoaded();
+            var profile = ActiveProfile;
+            if (profile == null) return false;
+            string entry = NormalizeEntryPath(profile.Entry?.Path);
+            if (NormalizeExitPath(profile.Exit?.Path, entry) != ProfilePaths.Proton) return false;
+            if (!ProtonAutoPicker.IsAuto(profile.Exit?.ProtonCountry)) return false;
+            ProtonAutoPicker.Pick? pick;
+            try
+            {
+                pick = await ProtonAutoPicker.PickAsync(cfg, throughTunnel: true, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                SimpleLogger.Log($"[Profiles] the Proton auto roll failed: {ex.Message}");
+                return false;
+            }
+            if (pick == null || pick.Country.Length == 0)
+            {
+                SimpleLogger.Log($"[Profiles] the Proton auto roll kept {cfg.ProtonCountry}");
+                return false;
+            }
+            cfg.ProtonCountry = pick.Country;
+            if (_store.Applied != null) _store.Applied = ProfileSnapshot.Capture(cfg);
+            SaveStore();
+            SimpleLogger.Log($"[Profiles] connect roll: exit PROTON -> {pick.Country} (auto {pick.Ms} ms via {pick.Route}, {pick.Answered}/{pick.Probed} answered)");
+            var window = MainWindow.Instance;
+            if (window == null) return true;
+            try { window.SaveConfig(); }
+            catch (Exception ex) { SimpleLogger.Log(ex); }
+            return true;
         }
 
         internal static ProfileField BuildTarget(ConnectionProfile profile, ProfileSnapshot target, ResolvedNodes resolved)

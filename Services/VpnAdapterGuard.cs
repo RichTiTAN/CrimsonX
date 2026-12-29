@@ -13,7 +13,7 @@ namespace CrimsonX.Services
 {
     public static class VpnAdapterGuard
     {
-        private static readonly string[] NameMarkers = { "singbox", "sing-box", "wintun" };
+        private static readonly string[] NameMarkers = { "singbox", "sing-box", "wintun", "crimsonx" };
 
         private static readonly string[] DescriptionMarkers =
         {

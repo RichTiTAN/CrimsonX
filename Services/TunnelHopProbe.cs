@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -51,8 +52,12 @@ namespace CrimsonX.Services
 
             public string Error { get; set; } = "";
 
+            public bool TimedOut { get; set; }
+
             internal bool Definitive { get; set; }
         }
+
+        private static readonly byte[] ProbePayload = Encoding.ASCII.GetBytes("HEAD / HTTP/1.0\r\n\r\n");
 
         public static async Task<TResult> ProbeAsync(int port, int timeoutMs = DefaultTimeoutMs, CancellationToken ct = default,
             string user = "", string password = "", bool firstTargetOnly = false)
@@ -89,6 +94,135 @@ namespace CrimsonX.Services
             }
             result.Error = string.Join("; ", failures);
             return result;
+        }
+
+        public static async Task<TResult> ProbeEndpointAsync(int port, string host, int targetPort, int timeoutMs, CancellationToken ct,
+            string user = "", string password = "")
+        {
+            var result = new TResult();
+            if (port <= 0)
+            {
+                result.Error = "no socks port";
+                return result;
+            }
+            if (!IPAddress.TryParse((host ?? "").Trim(), out var address) || targetPort <= 0 || targetPort > 65535)
+            {
+                result.Error = "no probe target";
+                return result;
+            }
+            int budget = timeoutMs > 0 ? timeoutMs : DefaultTimeoutMs;
+            using var client = new TcpClient();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(budget);
+            try
+            {
+                await client.ConnectAsync(System.Net.IPAddress.Loopback, port, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                result.Error = $"the socks inbound did not answer within {budget} ms";
+                return result;
+            }
+            catch (SocketException ex)
+            {
+                result.Error = ex.Message;
+                result.Definitive = true;
+                return result;
+            }
+            try
+            {
+                var stream = client.GetStream();
+                bool auth = !string.IsNullOrEmpty(user);
+                await stream.WriteAsync(auth ? new byte[] { 0x05, 0x02, 0x00, 0x02 } : new byte[] { 0x05, 0x01, 0x00 }, cts.Token).ConfigureAwait(false);
+                var greeting = await ReadAsync(stream, 2, cts.Token).ConfigureAwait(false);
+                if (greeting == null || greeting[0] != 0x05)
+                {
+                    result.Error = "the socks inbound did not answer the handshake";
+                    return result;
+                }
+                if (greeting[1] == 0x02)
+                {
+                    if (!auth)
+                    {
+                        result.Error = "the socks inbound asks for a username and password";
+                        return result;
+                    }
+                    var userBytes = Encoding.UTF8.GetBytes(user);
+                    var passBytes = Encoding.UTF8.GetBytes(password ?? "");
+                    var authPacket = new byte[3 + userBytes.Length + passBytes.Length];
+                    authPacket[0] = 0x01;
+                    authPacket[1] = (byte)userBytes.Length;
+                    Buffer.BlockCopy(userBytes, 0, authPacket, 2, userBytes.Length);
+                    authPacket[2 + userBytes.Length] = (byte)passBytes.Length;
+                    Buffer.BlockCopy(passBytes, 0, authPacket, 3 + userBytes.Length, passBytes.Length);
+                    await stream.WriteAsync(authPacket, cts.Token).ConfigureAwait(false);
+                    var authReply = await ReadAsync(stream, 2, cts.Token).ConfigureAwait(false);
+                    if (authReply == null || authReply.Length < 2 || authReply[1] != 0x00)
+                    {
+                        result.Error = "the socks inbound rejected those credentials";
+                        return result;
+                    }
+                }
+                else if (greeting[1] != 0x00)
+                {
+                    result.Error = "the socks inbound did not accept a no-auth handshake";
+                    return result;
+                }
+                var packet = BuildConnectPacket(address, targetPort);
+                await stream.WriteAsync(packet, cts.Token).ConfigureAwait(false);
+                var reply = await ReadAsync(stream, 10, cts.Token).ConfigureAwait(false);
+                if (reply == null || reply.Length < 2 || reply[1] != 0x00)
+                {
+                    result.Error = reply == null || reply.Length < 2
+                        ? "no reply to the socks connect"
+                        : $"the tunnel refused the connect (socks reply 0x{reply[1]:x2})";
+                    return result;
+                }
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await stream.WriteAsync(ProbePayload, cts.Token).ConfigureAwait(false);
+                try
+                {
+                    await ReadAsync(stream, 1, cts.Token).ConfigureAwait(false);
+                }
+                catch (IOException) { }
+                catch (SocketException) { }
+                watch.Stop();
+                result.Ok = true;
+                result.Ms = watch.ElapsedMilliseconds;
+                result.Target = $"{host}:{targetPort}";
+                return result;
+            }
+            catch (OperationCanceledException)
+            {
+                result.TimedOut = true;
+                result.Error = $"the {host}:{targetPort} probe did not answer within {budget} ms";
+                return result;
+            }
+            catch (SocketException ex)
+            {
+                result.Error = ex.Message;
+                result.Definitive = ex.SocketErrorCode == SocketError.ConnectionRefused;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Error = ex.Message;
+                return result;
+            }
+        }
+
+        private static byte[] BuildConnectPacket(IPAddress address, int port)
+        {
+            var bytes = address.GetAddressBytes();
+            var packet = new byte[4 + bytes.Length + 2];
+            packet[0] = 0x05;
+            packet[1] = 0x01;
+            packet[2] = 0x00;
+            packet[3] = bytes.Length == 16 ? (byte)0x04 : (byte)0x01;
+            Buffer.BlockCopy(bytes, 0, packet, 4, bytes.Length);
+            packet[4 + bytes.Length] = (byte)(port >> 8);
+            packet[5 + bytes.Length] = (byte)(port & 0xFF);
+            return packet;
         }
 
         private static async Task<TResult> ProbeTargetAsync(int port, Target target, int timeoutMs, CancellationToken ct,

@@ -70,18 +70,12 @@ namespace CrimsonX.Helpers
             _itemsControl.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel);
             _itemsControl.AddHandler(InputElement.PointerMovedEvent, OnPointerMoved, RoutingStrategies.Tunnel);
             _itemsControl.AddHandler(InputElement.PointerReleasedEvent, OnPointerReleased, RoutingStrategies.Tunnel);
-        }
-
-        public void Detach()
-        {
-            _itemsControl.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
-            _itemsControl.RemoveHandler(InputElement.PointerMovedEvent, OnPointerMoved);
-            _itemsControl.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
-            StopAutoScroll();
+            _itemsControl.AddHandler(InputElement.PointerCaptureLostEvent, OnPointerCaptureLost, RoutingStrategies.Tunnel);
         }
 
         private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
         {
+            if (_dragging) ResetDrag();
             if (!e.GetCurrentPoint(_itemsControl).Properties.IsLeftButtonPressed) return;
             var source = e.Source as Visual;
             if (source == null) return;
@@ -114,6 +108,11 @@ namespace CrimsonX.Helpers
         private void OnPointerMoved(object? sender, PointerEventArgs e)
         {
             if (!_pending && !_dragging) return;
+            if (!e.GetCurrentPoint(_itemsControl).Properties.IsLeftButtonPressed)
+            {
+                ResetDrag();
+                return;
+            }
             var point = e.GetPosition(_itemsControl);
             if (!_dragging)
             {
@@ -140,21 +139,32 @@ namespace CrimsonX.Helpers
             }
 
             StopAutoScroll();
-            _pointer?.Capture(null);
+            int oldIndex = _originalIndex;
+            int newIndex = _currentIndex;
+            var pointer = _pointer;
             _pointer = null;
             _dragging = false;
             _pending = false;
 
             ResetTransforms();
-            int oldIndex = _originalIndex;
-            int newIndex = _currentIndex;
             _container = null;
             _originalBounds.Clear();
+            if (pointer != null)
+            {
+                try { pointer.Capture(null); } catch { }
+            }
 
             if (oldIndex >= 0 && newIndex >= 0 && oldIndex != newIndex)
                 _onReordered?.Invoke(oldIndex, newIndex);
             _onDragCompleted?.Invoke();
             e.Handled = true;
+        }
+
+        private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        {
+            if (!_dragging && !_pending) return;
+            if (ReferenceEquals(e.Pointer.Captured, _itemsControl)) return;
+            ResetDrag();
         }
 
         private void BeginDrag(PointerEventArgs e)
@@ -281,6 +291,24 @@ namespace CrimsonX.Helpers
         {
             _autoScrollTimer?.Stop();
             _autoScrollDirection = 0;
+        }
+
+        private void ResetDrag()
+        {
+            StopAutoScroll();
+            var pointer = _pointer;
+            _pointer = null;
+            _dragging = false;
+            _pending = false;
+            ResetTransforms();
+            _container = null;
+            _originalBounds.Clear();
+            _originalIndex = -1;
+            _currentIndex = -1;
+            if (pointer != null)
+            {
+                try { pointer.Capture(null); } catch { }
+            }
         }
 
         private void ResetTransforms()

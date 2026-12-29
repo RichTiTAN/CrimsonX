@@ -140,7 +140,7 @@ namespace CrimsonX.Services
                 {
                     T("fm", "FINAL MASK (JSON)", Advanced, "", "", false, true),
                     Label()
-                })
+                }, MuxFields())
             });
 
             protocols.Add(new ConfigProtocol
@@ -174,7 +174,7 @@ namespace CrimsonX.Services
                 {
                     T("fm", "FINAL MASK (JSON)", Advanced, "", "", false, true),
                     Label()
-                })
+                }, MuxFields())
             });
 
             protocols.Add(new ConfigProtocol
@@ -440,6 +440,18 @@ namespace CrimsonX.Services
             return protocols;
         }
 
+        private static ConfigField[] MuxFields()
+        {
+            return new[]
+            {
+                Num("mux_max_inner_conns", "MULTIPLEX MAX INNER CONNS", "", Advanced),
+                Num("mux_xudp_max_inner_conns", "MULTIPLEX XUDP MAX INNER CONNS", "", Advanced),
+                Num("mux_max_reuse_times", "MULTIPLEX MAX REUSE TIMES", "", Advanced),
+                Num("mux_xudp_max_reuse_times", "MULTIPLEX XUDP MAX REUSE TIMES", "", Advanced),
+                Cmb("mux_xudp_proxy_udp443", "MULTIPLEX XUDP PROXY UDP/443", new[] { "", "reject", "allow", "skip" }, Advanced, "")
+            };
+        }
+
         private static ConfigField[] TransportFields()
         {
             return new[]
@@ -453,6 +465,7 @@ namespace CrimsonX.Services
                 T("authority", "AUTHORITY", Transport, "", "", false, false, "transport", "grpc"),
                 T("mode", "MODE", Transport, "gun / multi / auto", "", false, false, "transport", "grpc", "xhttp"),
                 T("extra", "EXTRA (JSON)", Transport, "", "", false, true, "transport", "xhttp"),
+                T("h2_params", "H2 PARAMS (JSON)", Transport, "", "", false, true, "transport", "xhttp"),
                 Num("kcp_mtu", "KCP MTU", "", Transport, "transport", "kcp"),
                 Num("kcp_tti", "KCP TTI", "", Transport, "transport", "kcp"),
                 Num("kcp_up", "KCP UPLINK", "", Transport, "transport", "kcp"),

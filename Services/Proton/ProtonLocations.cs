@@ -200,6 +200,7 @@ namespace CrimsonX.Services.Proton
         {
             string text = (code ?? "").Trim().ToUpperInvariant();
             if (text.Length == 0) return "";
+            if (text == CrimsonX.Models.ProfilePaths.AutoLocation) return Localization.AppStrings.ProfilesLocationAuto;
             string english = CrimsonX.Localization.GeoTranslation.GetCountryEn(text, text);
             return persian ? CrimsonX.Localization.GeoTranslation.GetCountryFa(text, english) : english;
         }

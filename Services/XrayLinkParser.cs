@@ -69,21 +69,24 @@ namespace CrimsonX.Services
             try
             {
                 var root = JObject.Parse(text);
+                bool changed = XrayOutboundFormat.NormalizeDocument(root);
                 if (root["outbounds"] is JArray arr)
                 {
                     if (arr.Count == 0) return false;
-                    outboundsJson = text;
+                    outboundsJson = changed ? root.ToString(Newtonsoft.Json.Formatting.Indented) : text;
                     return true;
                 }
                 if (root["protocol"] != null)
                 {
-                    var wrapped = new JArray();
-                    wrapped.Add(root);
-                    outboundsJson = new JObject { ["outbounds"] = wrapped }.ToString(Newtonsoft.Json.Formatting.None);
+                    outboundsJson = new JObject { ["outbounds"] = new JArray { root } }.ToString(Newtonsoft.Json.Formatting.None);
                     return true;
                 }
-                outboundsJson = text;
-                return true;
+                if (SingboxLinkParser.TryParseLink(text, out _, out _))
+                {
+                    outboundsJson = text;
+                    return true;
+                }
+                return false;
             }
             catch
             {
@@ -167,33 +170,8 @@ namespace CrimsonX.Services
             try
             {
                 var root = JObject.Parse(jsonResult);
-                if (root["outbounds"] is JArray arr && arr.Count > 0)
-                {
-                    var outb = arr[0] as JObject;
-                    if (outb?["settings"] is JObject settings)
-                    {
-                        if (settings["vnext"] is JArray vnext && vnext.Count > 0)
-                        {
-                            var address = vnext[0]?["address"]?.ToString();
-                            if (!string.IsNullOrEmpty(address)) return address;
-                        }
-                        if (settings["servers"] is JArray servers && servers.Count > 0)
-                        {
-                            var address = servers[0]?["address"]?.ToString();
-                            if (!string.IsNullOrEmpty(address)) return address;
-                        }
-                        if (settings["peers"] is JArray peers && peers.Count > 0)
-                        {
-                            var endpoint = peers[0]?["endpoint"]?.ToString();
-                            if (!string.IsNullOrEmpty(endpoint))
-                            {
-                                int colonIdx = endpoint.LastIndexOf(':');
-                                if (colonIdx > 0) return endpoint.Substring(0, colonIdx);
-                                return endpoint;
-                            }
-                        }
-                    }
-                }
+                if (root["outbounds"] is JArray arr && arr.Count > 0 && arr[0] is JObject outb)
+                    return XrayOutboundFormat.EndpointAddress(outb);
             }
             catch { }
             return string.Empty;
@@ -207,8 +185,47 @@ namespace CrimsonX.Services
             int hash = text.IndexOf('#');
             if (hash < 0 || hash == text.Length - 1) return string.Empty;
             string fragment = text.Substring(hash + 1);
-            try { return HttpUtility.UrlDecode(fragment).Trim(); }
+            try { return Uri.UnescapeDataString(fragment).Trim(); }
             catch { return fragment.Trim(); }
+        }
+
+        private static readonly HashSet<string> PortSchemes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "vless", "trojan", "ss", "anytls", "hysteria2", "hy2", "tuic",
+            "socks", "socks4", "socks5", "socks5h", "masque"
+        };
+
+        private static readonly char[] AuthorityStop = { '/', '?', '#' };
+
+        public static bool LinkHasNoPort(string link)
+        {
+            if (string.IsNullOrWhiteSpace(link)) return false;
+            string text = link.Trim();
+            int schemeEnd = text.IndexOf("://", StringComparison.Ordinal);
+            if (schemeEnd <= 0 || schemeEnd > 16) return false;
+            for (int i = 0; i < schemeEnd; i++)
+            {
+                char c = text[i];
+                if (!char.IsLetterOrDigit(c) && c != '+' && c != '-' && c != '.') return false;
+            }
+            if (!PortSchemes.Contains(text.Substring(0, schemeEnd))) return false;
+            int start = schemeEnd + 3;
+            if (start >= text.Length) return false;
+            int authorityEnd = text.IndexOfAny(AuthorityStop, start);
+            string authority = authorityEnd < 0 ? text.Substring(start) : text.Substring(start, authorityEnd - start);
+            int at = authority.LastIndexOf('@');
+            string hostPort = at >= 0 ? authority.Substring(at + 1) : authority;
+            if (hostPort.Length == 0) return false;
+            if (hostPort[0] == '[')
+            {
+                int close = hostPort.IndexOf(']');
+                if (close < 0) return false;
+                return close + 1 >= hostPort.Length || hostPort[close + 1] != ':';
+            }
+            int colon = hostPort.LastIndexOf(':');
+            if (colon <= 0 || colon == hostPort.Length - 1) return true;
+            if (hostPort.IndexOf(':', 0, colon) >= 0 && !XrayOutboundFormat.IsIpv6Literal(hostPort.Substring(0, colon))) return true;
+            return false;
         }
 
         public static string GetSubnetOrDomain(string address)
@@ -239,50 +256,32 @@ namespace CrimsonX.Services
             if (System.Net.IPAddress.IsLoopback(ip)) return true;
             if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
             {
-                var b = ip.GetAddressBytes();
-                if (b[0] == 10) return true;                               // 10.0.0.0/8
-                if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;  // 172.16.0.0/12
-                if (b[0] == 192 && b[1] == 168) return true;               // 192.168.0.0/16
-                if (b[0] == 169 && b[1] == 254) return true;               // 169.254.0.0/16
-                return false;
+                return IsLocalV4(ip.GetAddressBytes());
             }
             if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
             {
-                return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal;           // fe80::/10, fec0::/10
+                if (ip.IsIPv4MappedToIPv6) return IsLocalV4(ip.MapToIPv4().GetAddressBytes());
+                if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal) return true; // fe80::/10, fec0::/10
+                return (ip.GetAddressBytes()[0] & 0xFE) == 0xFC;           // fc00::/7
             }
+            return false;
+        }
+
+        private static bool IsLocalV4(byte[] b)
+        {
+            if (b[0] == 10) return true;                               // 10.0.0.0/8
+            if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;  // 172.16.0.0/12
+            if (b[0] == 192 && b[1] == 168) return true;               // 192.168.0.0/16
+            if (b[0] == 169 && b[1] == 254) return true;               // 169.254.0.0/16
+            if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true; // 100.64.0.0/10
             return false;
         }
 
         public static bool IsLocalOutbound(JObject outbound)
         {
             if (outbound == null) return false;
-            var settings = outbound["settings"] as JObject;
-            if (settings == null) return false;
-
-            // VMess / VLESS / Trojan
-            if (settings["vnext"] is JArray vnext && vnext.Count > 0)
-                return IsLocalAddress(vnext[0]?["address"]?.ToString());
-
-            // Shadowsocks / Socks
-            if (settings["servers"] is JArray servers && servers.Count > 0)
-                return IsLocalAddress(servers[0]?["address"]?.ToString());
-
-            // WireGuard
-            if (settings["peers"] is JArray peers && peers.Count > 0)
-            {
-                string endpoint = peers[0]?["endpoint"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(endpoint))
-                {
-                    if (endpoint.StartsWith("[", StringComparison.Ordinal))
-                    {
-                        int close = endpoint.IndexOf(']');
-                        if (close > 0) return IsLocalAddress(endpoint.Substring(1, close - 1));
-                    }
-                    int colonIdx = endpoint.LastIndexOf(':');
-                    return IsLocalAddress(colonIdx > 0 ? endpoint.Substring(0, colonIdx) : endpoint);
-                }
-            }
-            return false;
+            if (outbound["settings"] is not JObject) return false;
+            return IsLocalAddress(XrayOutboundFormat.EndpointAddress(outbound));
         }
 
         private static string DecodeBase64(string b64)
@@ -345,8 +344,10 @@ namespace CrimsonX.Services
             {
                 if (string.IsNullOrWhiteSpace(link)) return false;
                 int q = link.IndexOf('?');
-                if (q < 0) return false;
-                var query = HttpUtility.ParseQueryString(link.Substring(q + 1));
+                int hash = link.IndexOf('#');
+                if (q < 0 || (hash >= 0 && hash < q)) return false;
+                string queryStr = hash > q ? link.Substring(q + 1, hash - q - 1) : link.Substring(q + 1);
+                var query = HttpUtility.ParseQueryString(queryStr);
                 string net = query["type"] ?? query["net"];
                 return string.Equals(net, "grpc", StringComparison.OrdinalIgnoreCase);
             }
@@ -395,30 +396,30 @@ namespace CrimsonX.Services
             int atIdx = authorityPart.IndexOf('@');
             if (atIdx > 0)
             {
-                privateKey = HttpUtility.UrlDecode(authorityPart.Substring(0, atIdx));
+                privateKey = Uri.UnescapeDataString(authorityPart.Substring(0, atIdx));
                 string hostPort = authorityPart.Substring(atIdx + 1);
                 if (hostPort.StartsWith("["))
                 {
                     int closeBracket = hostPort.IndexOf(']');
-                    if (closeBracket > 0)
+                    if (closeBracket <= 0) return null;
+                    host = hostPort.Substring(1, closeBracket - 1);
+                    string portStr = hostPort.Substring(closeBracket + 1);
+                    if (portStr.StartsWith(":"))
                     {
-                        host = hostPort.Substring(1, closeBracket - 1);
-                        string portStr = hostPort.Substring(closeBracket + 1);
-                        if (portStr.StartsWith(":"))
-                        {
-                            var portText = portStr.Substring(1).Trim();
-                            if (int.TryParse(portText, out int parsedPort)) port = parsedPort; 
-                        }
+                        var portText = portStr.Substring(1).Trim();
+                        if (!int.TryParse(portText, out int parsedPort) || parsedPort < 1 || parsedPort > 65535) return null;
+                        port = parsedPort;
                     }
                 }
                 else
                 {
                     int colonIdx = hostPort.LastIndexOf(':');
-                    if (colonIdx > 0)
+                    if (colonIdx > 0 && (hostPort.IndexOf(':', 0, colonIdx) < 0 || XrayOutboundFormat.IsIpv6Literal(hostPort.Substring(0, colonIdx))))
                     {
                         host = hostPort.Substring(0, colonIdx);
                         var portText = hostPort.Substring(colonIdx + 1).Trim();
-                        if (int.TryParse(portText, out int parsedPort)) port = parsedPort; 
+                        if (!int.TryParse(portText, out int parsedPort) || parsedPort < 1 || parsedPort > 65535) return null;
+                        port = parsedPort;
                     }
                     else
                     {
@@ -429,7 +430,7 @@ namespace CrimsonX.Services
             var query = HttpUtility.ParseQueryString(queryStr);
             var peerObj = new JObject
             {
-                ["endpoint"] = $"{host}:{port}",
+                ["endpoint"] = $"{XrayOutboundFormat.BracketedHost(host)}:{port}",
                 ["publicKey"] = query["publickey"] ?? query["public_key"] ?? query["pk"] ?? ""
             };
             string reservedStr = query["reserved"];
@@ -456,8 +457,7 @@ namespace CrimsonX.Services
             {
                 ["protocol"] = "wireguard",
                 ["settings"] = settings,
-                ["streamSettings"] = new JObject { ["method"] = "raw" },
-                ["mux"] = new JObject { ["enabled"] = false }
+                ["streamSettings"] = new JObject { ["method"] = "raw" }
             };
         }
 
@@ -465,29 +465,18 @@ namespace CrimsonX.Services
         {
             string json = DecodeBase64(b64);
             var v = JObject.Parse(json);
+            var settings = new JObject
+            {
+                ["address"] = v["add"]?.ToString(),
+                ["port"] = int.TryParse(v["port"]?.ToString(), out int p) ? p : 443,
+                ["id"] = v["id"]?.ToString(),
+                ["security"] = string.IsNullOrEmpty(v["scy"]?.ToString()) ? "auto" : v["scy"]?.ToString()
+            };
+            XrayOutboundFormat.ApplyMultiplex(settings, v["mux"]);
             var outbound = new JObject
             {
                 ["protocol"] = "vmess",
-                ["settings"] = new JObject
-                {
-                    ["vnext"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["address"] = v["add"]?.ToString(),
-                            ["port"] = int.TryParse(v["port"]?.ToString(), out int p) ? p : 443,
-                            ["users"] = new JArray
-                            {
-                                new JObject
-                                {
-                                    ["id"] = v["id"]?.ToString(),
-                                    ["alterId"] = int.TryParse(v["aid"]?.ToString(), out int aid) ? aid : 0,
-                                    ["security"] = string.IsNullOrEmpty(v["scy"]?.ToString()) ? "auto" : v["scy"]?.ToString()
-                                }
-                            }
-                        }
-                    }
-                }
+                ["settings"] = settings
             };
             var query = new NameValueCollection();
             if (v["net"] != null) query["type"] = v["net"]?.ToString();
@@ -505,37 +494,34 @@ namespace CrimsonX.Services
             return outbound;
         }
 
+        private static bool TryUriPort(Uri uri, out int port)
+        {
+            port = uri.Port;
+            return port > 0 && port <= 65535;
+        }
+
         private static JObject ParseVless(string link)
         {
             var uri = new Uri(link);
+            if (!TryUriPort(uri, out int port)) return null;
             var query = HttpUtility.ParseQueryString(uri.Query);
-            var outbound = new JObject
+            var settings = new JObject
             {
-                ["protocol"] = "vless",
-                ["settings"] = new JObject
-                {
-                    ["vnext"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["address"] = uri.IdnHost,
-                            ["port"] = uri.Port,
-                            ["users"] = new JArray
-                            {
-                                new JObject
-                                {
-                                    ["id"] = uri.UserInfo,
-                                    ["encryption"] = query["encryption"] ?? "none"
-                                }
-                            }
-                        }
-                    }
-                }
+                ["address"] = uri.IdnHost,
+                ["port"] = port,
+                ["id"] = Uri.UnescapeDataString(uri.UserInfo),
+                ["encryption"] = string.IsNullOrEmpty(query["encryption"]) ? "none" : query["encryption"]
             };
             if (!string.IsNullOrEmpty(query["flow"]))
             {
-                outbound["settings"]!["vnext"]![0]!["users"]![0]!["flow"] = query["flow"];
+                settings["flow"] = query["flow"];
             }
+            XrayOutboundFormat.ApplyMultiplex(settings, query["mux"]);
+            var outbound = new JObject
+            {
+                ["protocol"] = "vless",
+                ["settings"] = settings
+            };
             AddStreamSettings(outbound, query);
             return outbound;
         }
@@ -543,21 +529,16 @@ namespace CrimsonX.Services
         private static JObject ParseTrojan(string link)
         {
             var uri = new Uri(link);
+            if (!TryUriPort(uri, out int port)) return null;
             var query = HttpUtility.ParseQueryString(uri.Query);
             var outbound = new JObject
             {
                 ["protocol"] = "trojan",
                 ["settings"] = new JObject
                 {
-                    ["servers"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["address"] = uri.IdnHost,
-                            ["port"] = uri.Port,
-                            ["password"] = uri.UserInfo
-                        }
-                    }
+                    ["address"] = uri.IdnHost,
+                    ["port"] = port,
+                    ["password"] = Uri.UnescapeDataString(uri.UserInfo)
                 }
             };
             AddStreamSettings(outbound, query);
@@ -607,16 +588,10 @@ namespace CrimsonX.Services
                 ["protocol"] = "shadowsocks",
                 ["settings"] = new JObject
                 {
-                    ["servers"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["address"] = host,
-                            ["port"] = port,
-                            ["method"] = mpParts[0],
-                            ["password"] = mpParts[1]
-                        }
-                    }
+                    ["address"] = host,
+                    ["port"] = port,
+                    ["method"] = mpParts[0],
+                    ["password"] = mpParts[1]
                 }
             };
             return outbound;
@@ -624,12 +599,12 @@ namespace CrimsonX.Services
 
         private static string DecodeSsUserInfo(string userInfo)
         {
-            string raw = HttpUtility.UrlDecode(userInfo ?? "");
+            string raw = Uri.UnescapeDataString(userInfo ?? "");
             if (raw.Length == 0) return "";
             if (raw.Contains(":")) return raw;
             try
             {
-                string decoded = HttpUtility.UrlDecode(DecodeBase64(raw));
+                string decoded = Uri.UnescapeDataString(DecodeBase64(raw));
                 return decoded.Contains(":") ? decoded : "";
             }
             catch
@@ -657,6 +632,7 @@ namespace CrimsonX.Services
             {
                 separator = authority.LastIndexOf(':');
                 if (separator <= 0) return false;
+                if (authority.IndexOf(':', 0, separator) >= 0 && !XrayOutboundFormat.IsIpv6Literal(authority.Substring(0, separator))) return false;
                 host = authority.Substring(0, separator);
             }
             string portStr = authority.Substring(separator + 1).Trim();
@@ -670,6 +646,7 @@ namespace CrimsonX.Services
         private static JObject ParseSocks(string link)
         {
             var uri = new Uri(link);
+            if (!TryUriPort(uri, out int port)) return null;
             var query = HttpUtility.ParseQueryString(uri.Query);
             string user = "";
             string pass = "";
@@ -679,8 +656,8 @@ namespace CrimsonX.Services
                 if (raw.Contains(":", StringComparison.Ordinal))
                 {
                     var ui = raw.Split(new[] { ':' }, 2);
-                    user = HttpUtility.UrlDecode(ui[0]);
-                    if (ui.Length > 1) pass = HttpUtility.UrlDecode(ui[1]);
+                    user = Uri.UnescapeDataString(ui[0]);
+                    if (ui.Length > 1) pass = Uri.UnescapeDataString(ui[1]);
                 }
                 else
                 {
@@ -695,12 +672,12 @@ namespace CrimsonX.Services
                         }
                         else
                         {
-                            user = HttpUtility.UrlDecode(raw);
+                            user = Uri.UnescapeDataString(raw);
                         }
                     }
                     catch
                     {
-                        user = HttpUtility.UrlDecode(raw);
+                        user = Uri.UnescapeDataString(raw);
                     }
                 }
             }
@@ -709,32 +686,17 @@ namespace CrimsonX.Services
                 user = "";
                 pass = "";
             }
-            var server = new JObject
+            var settings = new JObject
             {
                 ["address"] = uri.IdnHost,
-                ["port"] = uri.Port
+                ["port"] = port
             };
-            if (!string.IsNullOrEmpty(user) || !string.IsNullOrEmpty(pass))
-            {
-                if (!(string.IsNullOrEmpty(user) && string.IsNullOrEmpty(pass)))
-                {
-                    server["users"] = new JArray
-                    {
-                        new JObject
-                        {
-                            ["user"] = user,
-                            ["pass"] = pass
-                        }
-                    };
-                }
-            }
+            if (!string.IsNullOrEmpty(user)) settings["user"] = user;
+            if (!string.IsNullOrEmpty(pass)) settings["pass"] = pass;
             var outbound = new JObject
             {
                 ["protocol"] = "socks",
-                ["settings"] = new JObject
-                {
-                    ["servers"] = new JArray { server }
-                }
+                ["settings"] = settings
             };
             AddStreamSettings(outbound, query);
             return outbound;
@@ -743,20 +705,21 @@ namespace CrimsonX.Services
         private static JObject ParseMasque(string link)
         {
             var uri = new Uri(link);
+            if (!TryUriPort(uri, out int port)) return null;
             var query = HttpUtility.ParseQueryString(uri.Query);
             string user = "";
             string pass = "";
             if (!string.IsNullOrEmpty(uri.UserInfo))
             {
                 var parts = uri.UserInfo.Split(new[] { ':' }, 2);
-                user = HttpUtility.UrlDecode(parts[0]);
-                if (parts.Length > 1) pass = HttpUtility.UrlDecode(parts[1]);
+                user = Uri.UnescapeDataString(parts[0]);
+                if (parts.Length > 1) pass = Uri.UnescapeDataString(parts[1]);
             }
 
             var settings = new JObject
             {
                 ["address"] = uri.IdnHost,
-                ["port"] = uri.Port
+                ["port"] = port
             };
             string remoteDns = query["rdns"] ?? query["remoteDNS"];
             if (!string.IsNullOrEmpty(remoteDns))
@@ -928,6 +891,12 @@ namespace CrimsonX.Services
                     try { xhttpObj["extra"] = JObject.Parse(extra); }
                     catch { xhttpObj["extra"] = extra; }
                 }
+                string h2Params = query["h2Params"] ?? query["h2params"];
+                if (!string.IsNullOrEmpty(h2Params))
+                {
+                    try { xhttpObj["h2Params"] = JObject.Parse(h2Params); }
+                    catch { xhttpObj["h2Params"] = h2Params; }
+                }
                 stream["xhttpSettings"] = xhttpObj;
             }
             else if (net == "masque")
@@ -953,6 +922,9 @@ namespace CrimsonX.Services
             if (token == null || token.Type == JTokenType.Null) return "";
             return token.Type == JTokenType.String ? token.ToString() : token.ToString(Newtonsoft.Json.Formatting.None);
         }
+
+        private static string FirstNonEmpty(string first, string second)
+            => string.IsNullOrEmpty(first) ? (second ?? "") : first;
 
         public static bool TryBuildShareLink(string outboundJson, out string link, string displayName = null)
         {
@@ -981,34 +953,23 @@ namespace CrimsonX.Services
                 var stream = root["streamSettings"] as JObject;
                 string address = "", password = "", method = "", id = "", flow = "", alterId = "0", vmessSecurity = "auto";
                 int port = 0;
-                if (protocol == "masque")
+                var endpoint = XrayOutboundFormat.Endpoint(root);
+                address = endpoint.Address;
+                port = endpoint.Port;
+                if (settings != null)
                 {
-                    address = settings?["address"]?.ToString() ?? "";
-                    port = settings?["port"]?.Value<int>() ?? 0;
+                    var node = (settings["vnext"] as JArray)?.OfType<JObject>().FirstOrDefault()
+                            ?? (settings["servers"] as JArray)?.OfType<JObject>().FirstOrDefault();
+                    var user = (node?["users"] as JArray)?.OfType<JObject>().FirstOrDefault();
+                    id = FirstNonEmpty(user?["id"]?.ToString(), settings["id"]?.ToString());
+                    flow = FirstNonEmpty(user?["flow"]?.ToString(), settings["flow"]?.ToString());
+                    alterId = FirstNonEmpty(user?["alterId"]?.ToString(), "0");
+                    vmessSecurity = FirstNonEmpty(FirstNonEmpty(user?["security"]?.ToString(), settings["security"]?.ToString()), "auto");
+                    password = FirstNonEmpty(node?["password"]?.ToString(), settings["password"]?.ToString());
+                    method = FirstNonEmpty(node?["method"]?.ToString(), settings["method"]?.ToString());
                 }
-                else if (settings?["vnext"] is JArray vnext && vnext.Count > 0)
-                {
-                    var node = (JObject)vnext[0];
-                    address = node["address"]?.ToString() ?? "";
-                    port = node["port"]?.Value<int>() ?? 0;
-                    if (node["users"] is JArray users && users.Count > 0)
-                    {
-                        var user = (JObject)users[0];
-                        id = user["id"]?.ToString() ?? "";
-                        flow = user["flow"]?.ToString() ?? "";
-                        alterId = user["alterId"]?.ToString() ?? "0";
-                        vmessSecurity = user["security"]?.ToString() ?? "auto";
-                    }
-                }
-                else if (settings?["servers"] is JArray servers && servers.Count > 0)
-                {
-                    var node = (JObject)servers[0];
-                    address = node["address"]?.ToString() ?? "";
-                    port = node["port"]?.Value<int>() ?? 0;
-                    password = node["password"]?.ToString() ?? "";
-                    method = node["method"]?.ToString() ?? "";
-                }
-                if (string.IsNullOrWhiteSpace(address) || port <= 0) return false;
+                if (string.IsNullOrWhiteSpace(address) || port <= 0 || port > 65535) return false;
+                string hostText = XrayOutboundFormat.BracketedHost(address);
                 string network = stream?[StreamSettings.MethodKey]?.ToString()
                     ?? stream?[StreamSettings.LegacyNetworkKey]?.ToString()
                     ?? "tcp";
@@ -1025,7 +986,8 @@ namespace CrimsonX.Services
                 string sid = tls?["shortId"]?.ToString() ?? "";
                 string spx = tls?["spiderX"]?.ToString() ?? "";
                 string fm = RawTokenString(FinalMask.FromStream(stream));
-                string path = "", host = "", serviceName = "", headerType = "", xhttpMode = "", xhttpExtra = "";
+                string muxParam = settings?["multiplex"] is JObject multiplex ? multiplex.ToString(Newtonsoft.Json.Formatting.None) : "";
+                string path = "", host = "", serviceName = "", headerType = "", xhttpMode = "", xhttpExtra = "", xhttpH2 = "";
                 switch (network)
                 {
                     case "ws":
@@ -1059,6 +1021,7 @@ namespace CrimsonX.Services
                         host = xhttpSettings?["host"]?.ToString() ?? "";
                         xhttpMode = xhttpSettings?["mode"]?.ToString() ?? "";
                         xhttpExtra = RawTokenString(xhttpSettings?["extra"]);
+                        xhttpH2 = RawTokenString(xhttpSettings?["h2Params"]);
                         break;
                     }
                 }
@@ -1084,12 +1047,12 @@ namespace CrimsonX.Services
                             ? Uri.EscapeDataString(masqueUser)
                             : Uri.EscapeDataString(masqueUser) + ":" + Uri.EscapeDataString(masquePass)) + "@";
                     string masqueQueryString = masqueQuery.Count > 0 ? "?" + string.Join("&", masqueQuery) : "";
-                    link = $"masque://{masqueUserInfo}{address}:{port}{masqueQueryString}{fragment}";
+                    link = $"masque://{masqueUserInfo}{hostText}:{port}{masqueQueryString}{fragment}";
                     return true;
                 }
                 if (protocol == "shadowsocks")
                 {
-                    link = $"ss://{Convert.ToBase64String(Encoding.UTF8.GetBytes($"{method}:{password}"))}@{address}:{port}{fragment}";
+                    link = $"ss://{Convert.ToBase64String(Encoding.UTF8.GetBytes($"{method}:{password}"))}@{hostText}:{port}{fragment}";
                     return true;
                 }
                 var query = new List<string> { "type=" + network };
@@ -1103,6 +1066,7 @@ namespace CrimsonX.Services
                 if (!string.IsNullOrEmpty(sid)) query.Add("sid=" + Uri.EscapeDataString(sid));
                 if (!string.IsNullOrEmpty(spx)) query.Add("spx=" + Uri.EscapeDataString(spx));
                 if (!string.IsNullOrEmpty(fm)) query.Add("fm=" + Uri.EscapeDataString(fm));
+                if (!string.IsNullOrEmpty(muxParam)) query.Add("mux=" + Uri.EscapeDataString(muxParam));
                 if (network == "ws" || network == "httpupgrade" || network == "xhttp")
                 {
                     if (!string.IsNullOrEmpty(path)) query.Add("path=" + Uri.EscapeDataString(path));
@@ -1111,6 +1075,7 @@ namespace CrimsonX.Services
                     {
                         if (!string.IsNullOrEmpty(xhttpMode)) query.Add("mode=" + xhttpMode);
                         if (!string.IsNullOrEmpty(xhttpExtra)) query.Add("extra=" + Uri.EscapeDataString(xhttpExtra));
+                        if (!string.IsNullOrEmpty(xhttpH2)) query.Add("h2Params=" + Uri.EscapeDataString(xhttpH2));
                     }
                 }
                 else if (network == "kcp")
@@ -1136,10 +1101,10 @@ namespace CrimsonX.Services
                 switch (protocol)
                 {
                     case "vless":
-                        link = $"vless://{id}@{address}:{port}{queryString}{fragment}";
+                        link = $"vless://{id}@{hostText}:{port}{queryString}{fragment}";
                         return true;
                     case "trojan":
-                        link = $"trojan://{Uri.EscapeDataString(password)}@{address}:{port}{queryString}{fragment}";
+                        link = $"trojan://{Uri.EscapeDataString(password)}@{hostText}:{port}{queryString}{fragment}";
                         return true;
                     case "vmess":
                     {
@@ -1161,6 +1126,7 @@ namespace CrimsonX.Services
                             ["alpn"] = alpn,
                             ["fp"] = fp
                         };
+                        if (!string.IsNullOrEmpty(muxParam)) vmess["mux"] = muxParam;
                         link = "vmess://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(vmess.ToString(Newtonsoft.Json.Formatting.None)));
                         return true;
                     }

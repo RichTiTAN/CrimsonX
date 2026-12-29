@@ -9,6 +9,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Web;
@@ -183,7 +184,7 @@ namespace CrimsonX.Services
             else
             {
                 int colon = hostPort.LastIndexOf(':');
-                if (colon > 0)
+                if (colon > 0 && (hostPort.IndexOf(':', 0, colon) < 0 || XrayOutboundFormat.IsIpv6Literal(hostPort.Substring(0, colon))))
                 {
                     parts.Host = hostPort.Substring(0, colon);
                     int.TryParse(hostPort.Substring(colon + 1), out parts.Port);
@@ -203,13 +204,20 @@ namespace CrimsonX.Services
             {
                 if (pair.Length == 0) continue;
                 int eq = pair.IndexOf('=');
-                string key = SafeDecode(eq < 0 ? pair : pair.Substring(0, eq));
-                string val = eq < 0 ? "" : SafeDecode(pair.Substring(eq + 1));
+                string key = QueryDecode(eq < 0 ? pair : pair.Substring(0, eq));
+                string val = eq < 0 ? "" : QueryDecode(pair.Substring(eq + 1));
                 if (key.Length > 0) into[key] = val;
             }
         }
 
         private static string SafeDecode(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            try { return Uri.UnescapeDataString(value).Trim(); }
+            catch { return value.Trim(); }
+        }
+
+        private static string QueryDecode(string value)
         {
             if (string.IsNullOrEmpty(value)) return "";
             try { return HttpUtility.UrlDecode(value).Trim(); }
@@ -368,7 +376,8 @@ namespace CrimsonX.Services
             if (p == null) return null;
             string uuid = SafeDecode(p.UserInfo);
             if (uuid.Length == 0) return null;
-            int port = NormalizePort(p.Port, 443);
+            int port = StrictPort(p.Port);
+            if (port == 0) return null;
             string security = FirstNonEmpty(p.Get("security"), "none");
             string net = p.Get("type");
             string host = FirstNonEmpty(p.Get("host"), p.Get("hostName"));
@@ -451,6 +460,9 @@ namespace CrimsonX.Services
             return ob;
         }
 
+        private static int StrictPort(int port)
+            => port > 0 && port <= 65535 ? port : 0;
+
         private static int NormalizePort(int port, int fallback)
             => port > 0 && port <= 65535 ? port : fallback;
 
@@ -463,7 +475,8 @@ namespace CrimsonX.Services
             if (p == null) return null;
             string password = SafeDecode(p.UserInfo);
             if (password.Length == 0) return null;
-            int port = NormalizePort(p.Port, 443);
+            int port = StrictPort(p.Port);
+            if (port == 0) return null;
             var ob = new JObject
             {
                 ["type"]        = "trojan",
@@ -534,11 +547,13 @@ namespace CrimsonX.Services
                 if (!TrySplitHostPort(decoded.Substring(at2 + 1), out host, out port)) return null;
             }
             if (method.Length == 0 || host.Length == 0) return null;
+            port = StrictPort(port);
+            if (port == 0) return null;
             var ob = new JObject
             {
                 ["type"]        = "shadowsocks",
                 ["server"]      = host,
-                ["server_port"] = NormalizePort(port, 8388),
+                ["server_port"] = port,
                 ["method"]      = method,
                 ["password"]    = password
             };
@@ -588,7 +603,7 @@ namespace CrimsonX.Services
             else
             {
                 int colon = value.LastIndexOf(':');
-                if (colon > 0)
+                if (colon > 0 && (value.IndexOf(':', 0, colon) < 0 || XrayOutboundFormat.IsIpv6Literal(value.Substring(0, colon))))
                 {
                     host = value.Substring(0, colon);
                     int.TryParse(value.Substring(colon + 1), out port);
@@ -609,7 +624,8 @@ namespace CrimsonX.Services
             label = "";
             var p = SplitUri(link);
             if (p == null) return null;
-            int port = NormalizePort(p.Port, 1080);
+            int port = StrictPort(p.Port);
+            if (port == 0) return null;
             var ob = new JObject
             {
                 ["type"]        = "socks",
@@ -682,7 +698,8 @@ namespace CrimsonX.Services
             int colon = auth.IndexOf(':');
             string password = colon > 0 ? auth.Substring(colon + 1) : auth;   // "user:pass" links use the pass part
             if (password.Length == 0) return null;
-            int port = NormalizePort(p.Port, 443);
+            int port = StrictPort(p.Port);
+            if (port == 0) return null;
             var ob = new JObject
             {
                 ["type"]        = "hysteria2",
@@ -717,7 +734,8 @@ namespace CrimsonX.Services
             string uuid     = userInfo.Substring(0, colon);
             string password = userInfo.Substring(colon + 1);
             if (uuid.Length == 0 || password.Length == 0) return null;
-            int port = NormalizePort(p.Port, 443);
+            int port = StrictPort(p.Port);
+            if (port == 0) return null;
             var ob = new JObject
             {
                 ["type"]        = "tuic",
@@ -758,7 +776,8 @@ namespace CrimsonX.Services
             int colon = userInfo.IndexOf(':');
             string password = colon > 0 ? userInfo.Substring(colon + 1) : userInfo;
             if (password.Length == 0) return null;
-            int port = NormalizePort(p.Port, 443);
+            int port = StrictPort(p.Port);
+            if (port == 0) return null;
             var ob = new JObject
             {
                 ["type"]        = "anytls",
@@ -790,7 +809,7 @@ namespace CrimsonX.Services
             if (type.Length == 0) return null;
             string server = ob["server"]?.ToString() ?? "";
             string port   = ob["server_port"]?.ToString() ?? "";
-            if (server.Length > 0 && port.Length == 0) return null;
+            if (server.Length > 0 && (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int rawPort) || rawPort < 1 || rawPort > 65535)) return null;
             foreach (var key in WrapperKeys) ob.Remove(key);
             label = FirstNonEmpty(ob["label"]?.ToString(), DescribeOutbound(ob));
             ob.Remove("label");

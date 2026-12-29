@@ -54,6 +54,11 @@ namespace CrimsonX.Services.Proton
             if (config == null || !IsSelected(config) || config.ExitNodeAuto) return true;
             EnsureVerificationPrompt();
             string country = (config.ProtonCountry ?? "").Trim().ToUpperInvariant();
+            if (ProtonAutoPicker.IsAuto(country))
+            {
+                var picked = await ProtonAutoPicker.PickAsync(config, throughTunnel: true, ct).ConfigureAwait(false);
+                country = picked?.Country ?? await ProtonAutoPicker.SeedCountryAsync(config, ct).ConfigureAwait(false);
+            }
             try
             {
                 var client = _client ??= new ProtonClient(config);

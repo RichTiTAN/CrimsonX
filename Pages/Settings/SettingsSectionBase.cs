@@ -11,8 +11,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CrimsonX.Models;
 
 namespace CrimsonX.Pages
@@ -36,6 +38,26 @@ namespace CrimsonX.Pages
 
         protected void ToggleSection() => SetSectionExpanded(!IsSectionExpanded);
 
+        protected override void OnLoaded(RoutedEventArgs e)
+        {
+            base.OnLoaded(e);
+            EnsureSwitchTransitions(this);
+        }
+
+        internal static void EnsureSwitchTransitions(Visual root)
+        {
+            foreach (var toggle in root.GetVisualDescendants().OfType<ToggleSwitch>())
+            {
+                var knobTransitions = toggle.KnobTransitions;
+                if (knobTransitions == null) continue;
+                foreach (var panel in toggle.GetVisualDescendants().OfType<Panel>())
+                {
+                    if (panel.Name != "PART_MovingKnobs" || panel.Transitions != null) continue;
+                    panel.Transitions = knobTransitions;
+                }
+            }
+        }
+
         internal void SetSectionExpanded(bool expanded)
         {
             if (expanded == IsSectionExpanded) return;
@@ -54,6 +76,7 @@ namespace CrimsonX.Pages
                 pan.Opacity = 0;
                 pan.Transitions = transitions;
                 double target = MeasureContentHeight(pan);
+                EnsureSwitchTransitions(pan);
                 pan.Opacity = 1;
                 if (target > 0) pan.MaxHeight = target;
                 else SetMaxHeightImmediate(pan, double.PositiveInfinity);

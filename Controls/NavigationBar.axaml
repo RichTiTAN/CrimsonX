@@ -33,10 +33,6 @@
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="{TemplateBinding CornerRadius}"/>
                         
-                        <Border x:Name="ThemeAnimatedBackground" IsVisible="False" IsHitTestVisible="False"
-                                Background="{DynamicResource ThemeCurrentHighlightBrush}"
-                                CornerRadius="{TemplateBinding CornerRadius}"/>
-
                         <ContentPresenter x:Name="PART_ContentPresenter"
                                           Content="{TemplateBinding Content}"
                                           HorizontalAlignment="Center"
@@ -59,10 +55,6 @@
         <!-- Checked State -->
         <Style Selector="RadioButton.navBtn:checked /template/ Border#BackgroundBorder">
             <Setter Property="Background" Value="#1AFFFFFF"/>
-            <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="RadioButton.navBtn:checked /template/ Border#ThemeAnimatedBackground">
-            <Setter Property="IsVisible" Value="True"/>
         </Style>
         <Style Selector="RadioButton.navBtn:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Foreground" Value="#FFFFFF"/>
@@ -87,10 +79,6 @@
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="{TemplateBinding CornerRadius}"/>
 
-                        <Border x:Name="ThemeAnimatedBackground" IsVisible="False" IsHitTestVisible="False"
-                                Background="{DynamicResource ThemeCurrentHighlightBrush}"
-                                CornerRadius="{TemplateBinding CornerRadius}"/>
-
                         <ContentPresenter x:Name="TileContent"
                                           Content="{TemplateBinding Content}"
                                           Background="Transparent"
@@ -112,10 +100,6 @@
 
         <Style Selector="ToggleButton.navBtn:checked /template/ Border#BackgroundBorder">
             <Setter Property="Background" Value="#1AFFFFFF"/>
-            <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="ToggleButton.navBtn:checked /template/ Border#ThemeAnimatedBackground">
-            <Setter Property="IsVisible" Value="True"/>
         </Style>
         <Style Selector="ToggleButton.navBtn:checked /template/ ContentPresenter#TileContent">
             <Setter Property="Foreground" Value="#FFFFFF"/>
@@ -123,10 +107,6 @@
 
         <Style Selector="ToggleButton.navBtn.tabActive /template/ Border#BackgroundBorder">
             <Setter Property="Background" Value="#1AFFFFFF"/>
-            <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="ToggleButton.navBtn.tabActive /template/ Border#ThemeAnimatedBackground">
-            <Setter Property="IsVisible" Value="True"/>
         </Style>
         <Style Selector="ToggleButton.navBtn.tabActive /template/ ContentPresenter#TileContent">
             <Setter Property="Foreground" Value="#FFFFFF"/>
@@ -149,10 +129,6 @@
                     <Grid>
                         <Border x:Name="BackgroundBorder"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="{TemplateBinding CornerRadius}"/>
-
-                        <Border x:Name="ThemeAnimatedBackground" IsVisible="False" IsHitTestVisible="False"
-                                Background="{DynamicResource ThemeCurrentHighlightBrush}"
                                 CornerRadius="{TemplateBinding CornerRadius}"/>
 
                         <ContentPresenter x:Name="TileContent"
@@ -186,10 +162,6 @@
 
         <Style Selector="ToggleButton.locationsTile:checked /template/ Border#BackgroundBorder">
             <Setter Property="Background" Value="#1AFFFFFF"/>
-            <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="ToggleButton.locationsTile:checked /template/ Border#ThemeAnimatedBackground">
-            <Setter Property="IsVisible" Value="True"/>
         </Style>
         <Style Selector="ToggleButton.locationsTile:checked /template/ ContentPresenter#TileContent">
             <Setter Property="Foreground" Value="#FFFFFF"/>

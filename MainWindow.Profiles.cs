@@ -132,11 +132,10 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private async void ProfilePickerAddEdit_Click(object? sender, RoutedEventArgs e)
+    private void ProfilePickerAddEdit_Click(object? sender, RoutedEventArgs e)
     {
         try
         {
-            await CloseProfilePopupAsync();
             this.FindControl<Controls.NavigationBar>("navBar")?.SelectTab("Profiles");
         }
         catch (Exception ex)

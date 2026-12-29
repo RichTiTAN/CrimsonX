@@ -45,10 +45,11 @@ dotnet build CrimsonX.csproj -c Release
 dotnet test CrimsonX.Tests\CrimsonX.Tests.csproj -c Release
 ```
 
-`build.cmd` runs the same steps and publishes a single-file Release build to
-`publish\Release` (override with `CRIMSONX_PUBLISH_DIR`).
+Publish a single-file Release build with `dotnet publish CrimsonX.csproj -c Release
+-p:PublishProfile=FolderProfile` (x64) or `FolderProfile-arm64` (arm64), then place
+the engine binaries under `Data` next to `CrimsonX.exe`.
 
-The proxy engines (Xray, sing-box, amnezia-box, aether, crimsonipsec) are not in
+The proxy engines (Xray, sing-box, amnezia-box, aether, crimsonipsec, usque-headless) are not in
 the repository. The app builds and starts without them, but cannot tunnel.
 
 Please keep the existing header block in every source file, match the style of

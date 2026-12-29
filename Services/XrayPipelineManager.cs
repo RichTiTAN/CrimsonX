@@ -279,11 +279,14 @@ namespace CrimsonX.Services
                 _generation++;
                 if (_xrayProcess != null)
                 {
-                    try 
+                    try
                     {
                         if (!_xrayProcess.HasExited)
-                            _xrayProcess.Kill(); 
-                    } 
+                        {
+                            _xrayProcess.Kill();
+                            _xrayProcess.WaitForExit(1000);
+                        }
+                    }
                     catch { }
                     try { _xrayProcess.Dispose(); } catch { }
                     _xrayProcess = null;
@@ -303,6 +306,7 @@ namespace CrimsonX.Services
                 {
                     if (ConfigConverter.TryXrayChain(outbStr, out var hops, out _, out string chainError) && hops.Count > 0)
                     {
+                        for (int i = 0; i < hops.Count; i++) XrayOutboundFormat.Normalize(hops[i]);
                         result.Add(hops);
                     }
                     else

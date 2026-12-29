@@ -488,13 +488,10 @@ namespace CrimsonX.Services
                         ["protocol"] = "socks",
                         ["settings"] = new JObject
                         {
-                            ["servers"] = new JArray
-                            {
-                                new JObject { ["address"] = "127.0.0.1", ["port"] = port }
-                            }
+                            ["address"] = "127.0.0.1",
+                            ["port"] = port
                         },
-                        ["streamSettings"] = new JObject { ["network"] = "tcp" },
-                        ["mux"] = new JObject { ["enabled"] = false }
+                        ["streamSettings"] = new JObject { ["method"] = "raw" }
                     }
                 }
             };

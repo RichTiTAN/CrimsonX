@@ -115,6 +115,7 @@ namespace CrimsonX.Localization
             ["JO"] = "اردن",
             ["KW"] = "کویت",
             ["QA"] = "قطر",
+            ["BH"] = "بحرین",
             ["OM"] = "عمان",
             ["YE"] = "یمن"
         };
@@ -211,6 +212,7 @@ namespace CrimsonX.Localization
             ["JO"] = "Jordan",
             ["KW"] = "Kuwait",
             ["QA"] = "Qatar",
+            ["BH"] = "Bahrain",
             ["OM"] = "Oman",
             ["YE"] = "Yemen"
         };

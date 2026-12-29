@@ -14,10 +14,10 @@ namespace CrimsonX.Services
 {
     public static class JobManager
     {
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateJobObject(IntPtr a, string lpName);
 
-        [DllImport("kernel32.dll")]
+        [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetInformationJobObject(IntPtr hJob, JobObjectInfoType infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
 
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -92,6 +92,13 @@ namespace CrimsonX.Services
                     return;
                 }
                 _jobHandle = CreateJobObject(IntPtr.Zero, null!);
+                if (_jobHandle == IntPtr.Zero)
+                {
+                    SimpleLogger.Log($"[JobManager] CreateJobObject failed (win32 error {Marshal.GetLastWin32Error()}); "
+                                   + "children will have to be killed by pid instead.");
+                    _initialized = true;
+                    return;
+                }
                 var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
                 {
                     BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
@@ -138,7 +145,11 @@ namespace CrimsonX.Services
             {
                 try
                 {
-                    AssignProcessToJobObject(_jobHandle, process.Handle);
+                    if (!AssignProcessToJobObject(_jobHandle, process.Handle))
+                    {
+                        SimpleLogger.Log($"[JobManager] AssignProcessToJobObject failed (win32 error {Marshal.GetLastWin32Error()}); "
+                                       + "children will have to be killed by pid instead.");
+                    }
                 }
                 catch (Exception ex)
                 {

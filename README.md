@@ -5,6 +5,8 @@
 
   **A GUI VPN client that fetches, tests and load-balances multiple xray configs suited for your network.**  
   *Automated config scraping, intelligent load-balancing, and seamless tunneling for Windows.*
+
+  **English** · [فارسی](Docs/README_fa.md) · [简体中文](Docs/README_zh.md) · [Русский](Docs/README_ru.md)
 </div>
 
 ---
@@ -32,13 +34,13 @@ Unlike standard clients, CrimsonX features a **dynamic pipeline** that constantl
 -  **Apps & Games Routing:** A dedicated hub to manage TCP/UDP routing, adapter binding, and region matching for specific applications and games.
 -  **LAN Sharing:** Share your VPN connection over the local network, with optional Username/Password authentication.
 -  **DNS Control:** Built-in support for secure DNS-over-HTTPS (DoH) and customizable System DNS that only apply during connection. Name resolution follows the traffic path - proxied apps resolve through the node, direct/bypassed apps resolve directly, so a dead node cannot take down DNS for the traffic that was never proxied.
--  **Client-side DPI bypass and Obfuscation:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (LIGHT, BALANCED, STRONG) in **Settings → ADVANCED SETTINGS**, and an Obfuscation option in "CUSTOM CONFIGS" in Settings for UDP OpenVPN UDP and Wireguard.
+-  **Client-side DPI bypass and Obfuscation:** Splits and delays the TLS handshake of every TLS / REALITY config and every OpenVPN-over-TCP tunnel inside the bundled engines - one switch and three presets (LIGHT, BALANCED, STRONG) in **Settings → ADVANCED SETTINGS**, and an Obfuscation option in "CUSTOM CONFIGS" in Settings for UDP OpenVPN UDP and Wireguard. Outbounds dialed through WARP are skipped, because the DPI only sees the WARP tunnel; the WARP engine keeps its own bypass.
 -  **WARP:** Built-in support to use WARP as your entry node using the aether core. this helps with bypassing restrictions.
 
 
 ##  Screenshots
 
-<img width="694" height="552" alt="image" src="https://github.com/user-attachments/assets/44f37838-2a44-4aec-a0ea-4f48e6c47334" />
+<img width="692" height="553" alt="Screenshot 2026-12-24 205935" src="https://github.com/user-attachments/assets/088fc434-d730-46f3-8c6f-e2fd7dfdc14f" />
 
 
 ##  Installation
@@ -86,8 +88,8 @@ The proxy engines (`Data\xray`, `Data\sing_box`, `Data\awg`, `Data\aether`, `Dat
 
 | Engine | File | Where it comes from |
 | --- | --- | --- |
-| Xray-core | `Data\xray\xray.exe` | original executable from the official [XTLS/Xray-core](https://github.com/XTLS/Xray-core/releases) release (v26.11.9), unmodified |
-| sing-box | `Data\sing_box\sing-box.exe` | original executable from the official [SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases) release (v1.14.4), unmodified |
+| Xray-core | `Data\xray\xray.exe` | original executable from the official [XTLS/Xray-core](https://github.com/XTLS/Xray-core/releases) release (v26.12.22), unmodified, with the `geosite.dat` and `geoip.dat` data files that same release carries |
+| sing-box | `Data\sing_box\sing-box.exe` | original executable from the official [SagerNet/sing-box](https://github.com/SagerNet/sing-box/releases) release (v1.14.11), unmodified |
 | Aether | `Data\aether\aether.exe` | original executable from the official [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether/releases) release (v2.5.0), unmodified |
 | amnezia-box | `Data\awg\amnezia-box.exe` | CrimsonX build from our fork of [amnezia-vpn/amnezia-box](https://github.com/amnezia-vpn/amnezia-box): [RichTiTAN/amnezia-box](https://github.com/RichTiTAN/amnezia-box) |
 | usque-headless | `Data\usque\usque-headless.exe` | CrimsonX build from our fork of [GeorgeXie2333/usque-app](https://github.com/GeorgeXie2333/usque-app): [RichTiTAN/usque-headless](https://github.com/RichTiTAN/usque-headless) |
@@ -97,7 +99,7 @@ Xray-core, sing-box and Aether are the upstream projects' own executables, downl
 
 You can replace any of these files under `Data\` with your own executables, but some features may not work:
 
-- **xray** - DPI bypass writes `streamSettings.finalmask`, so an older Xray build without it will refuse the config or lose the bypass.
+- **xray** - must be v26.12.22 or newer, and `geosite.dat` / `geoip.dat` have to stay next to `xray.exe`: outbound settings use the flat schema, so an older core refuses every config it is handed, the ad blocker's `geosite:` rule is resolved while the config loads (a missing data file stops the session, so the app falls back to its built-in tracker list when the file is absent), and DPI bypass writes `streamSettings.finalmask`, so an older Xray build without it will refuse the config or lose the bypass.
 - **sing-box** - DPI bypass uses the TLS `fragment` and `record_fragment` fields, and Apps & Games region gating reads the bundled `rule_sets`; a different stock build may not accept them.
 - **aether** - must be v2.5.0 or newer: the WARP engine and DPI bypass pass `--opener`, `--fragment`, `--masque-sni` and `AETHER_MASQUE_MTU`, and GOOL passes `--nat64`. Older Aether builds reject those flags.
 - **amnezia-box**, **usque-headless**, **crimsonipsec** - these are CrimsonX builds with app-specific flags and patches (AmneziaWG support, the headless MASQUE engine, the IKEv2 sidecar); stock upstream binaries do not provide them.
@@ -111,6 +113,8 @@ The default connection path is not a tunnel you control. CrimsonX scrapes **publ
 - Those servers belong to third parties. CrimsonX does not run them, and has **no control over how they are configured, who operates them, what they log, or whether they are safe**.
 - A scraped node can be misconfigured, malicious, or run by someone with an interest in what passes through it. It carries your traffic, and it is the only thing standing between your connection and the destination: it sees your address, the destinations you reach, your DNS queries and any traffic that is not TLS, and it can log all of it.
 - Treat the default path as fine for casual browsing, not as a privacy guarantee.
+
+Whatever a node does with your traffic, **CrimsonX itself keeps no usage data and sends no telemetry**: no accounts, no analytics, no crash reporting and no remote logging — logs and usage data are never uploaded. Diagnostics stay on your machine: **DEBUG MODE** is off by default, and when it is enabled (or after a fatal error) the app writes to a local `error.log` in its log folder, and the bundled engines write their logs beside their own data. The requests CrimsonX makes on its own are only the ones its features need — fetching and testing configurations, the update and changelog checks on GitHub, Geo-IP lookups, and the exit, WARP or Proton service you choose. Settings, saved configs and credentials live only in the local encrypted stores.
 
 If what you do needs to be trustworthy, use infrastructure you control:
 
@@ -155,8 +159,8 @@ The **Apps & Games** tab provides pre-configured routing profiles for popular ga
 If the need arises you can enable WARP from the main page of the app and route all the app's configs through Cloudflare WARP for better connectivity.
 
 ### TROUBLESHOOTING:
-- Check the [Documentation file](https://github.com/RichTiTAN/CrimsonX/blob/main/Documentation.md) for detailed instructions.
-- Share-link and JSON formats for MASQUE, WireGuard, IKEv2 and OpenVPN are in the [Transports file](https://github.com/RichTiTAN/CrimsonX/blob/main/Transports.md).
+- Check the [Documentation file](Docs/Documentation.md) for detailed instructions.
+- Share-link and JSON formats for MASQUE, WireGuard, IKEv2 and OpenVPN are in the [Transports file](Docs/Transports.md).
 
 ##  License
 

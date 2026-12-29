@@ -52,7 +52,7 @@ namespace CrimsonX.Services
             windowSeconds = 0;
             if (counters == null) return true;
             key = key ?? "";
-            if (!counters.TryGetValue(key, out var counter) || now - counter.Last > window)
+            if (!counters.TryGetValue(key, out var counter) || now < counter.Last || now - counter.Last > window)
             {
                 if (counters.Count >= MaxKeys && !counters.ContainsKey(key)) counters.Clear();
                 counters[key] = new WindowCounter { Count = 1, First = now, Last = now };

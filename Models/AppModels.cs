@@ -26,6 +26,10 @@ namespace CrimsonX.Models
         public bool CustomConfig2Auto { get; set; } = false;
         public bool EnableDpiBypass { get; set; } = false;
         public string DpiBypassPreset { get; set; } = "balanced";
+        public string DpiBypassFallbackPreset { get; set; } = "balanced";
+        public string TurnServers { get; set; } = "";
+        public string TurnUsername { get; set; } = "";
+        public string TurnPassword { get; set; } = "";
         public bool ShowIpsecProfileButton { get; set; } = false;
 
         public bool EnablePerConfigAdapters { get; set; } = false;
@@ -123,6 +127,13 @@ namespace CrimsonX.Models
         public string SystemDnsSecondary { get; set; } = "";
         public bool MinimizeToTray { get; set; } = false;
         public bool EnableAdBlock { get; set; } = false;
+        public bool BlockHttpReply { get; set; } = false;
+
+        [JsonProperty("BlockReply")]
+        private string? LegacyBlockReply
+        {
+            set { if (string.Equals((value ?? "").Trim(), "http", StringComparison.OrdinalIgnoreCase)) BlockHttpReply = true; }
+        }
         public bool AllowLanConnections { get; set; } = false;
         public bool EnableLanAuth       { get; set; } = false;
         public string LanAuthUsername   { get; set; } = "";

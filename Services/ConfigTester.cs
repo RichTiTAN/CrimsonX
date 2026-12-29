@@ -1386,6 +1386,7 @@ namespace CrimsonX.Services
                 }
                 list.Add(hop);
             }
+            bool warpChained = false;
             if (warp != null && warp.SocksPort > 0 && list.Count > 0)
             {
                 var lastHop = list.OfType<JObject>().LastOrDefault();
@@ -1394,11 +1395,15 @@ namespace CrimsonX.Services
                     AdapterBindings.ClearXrayBinding(lastHop);
                     XrayConfigWriter.ChainThroughDialer(lastHop, warp.Tag);
                     list.Add(XrayConfigWriter.WarpOutbound(warp));
+                    warpChained = true;
                 }
             }
-            foreach (var hop in list.OfType<JObject>())
+            if (!warpChained)
             {
-                DpiBypass.ApplyToXrayOutbound(hop, cfg);
+                foreach (var hop in list.OfType<JObject>())
+                {
+                    DpiBypass.ApplyToXrayOutbound(hop, cfg);
+                }
             }
             return list;
         }

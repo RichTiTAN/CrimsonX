@@ -591,8 +591,8 @@ namespace CrimsonX.Localization
         public static string PinUnpin => IsPersian ? "سنجاق / برداشتن سنجاق" : "Pin / Unpin";
 
         public static string PinTopBar => IsPersian
-            ? "نوار بالا را روی تب های اسپلیت تانلینگ، تم ها، اسکنر و درباره نگه می دارد"
-            : "Keeps the readout bar on the split tunneling, themes, scanner and about tabs";
+            ? "نوار بالا را روی تب های اسپلیت تانلینگ، پروفایل ها، تنظیمات، اسکنر و درباره نگه می دارد"
+            : "Keeps the readout bar on the split tunneling, profiles, settings, scanner and about tabs";
 
         public static string EditTooltip => IsPersian ? "ویرایش" : "Edit";
 
@@ -875,6 +875,10 @@ namespace CrimsonX.Localization
         public static string ToastTunnelFailed => IsPersian
             ? "تانل اجرا نشد"
             : "The tunnel could not be started";
+
+        public static string ToastTunEngineExited => IsPersian
+            ? "موتور تانل متوقف شد و اتصال قطع شد"
+            : "The tunnel engine stopped - the connection was dropped";
 
         public static string ToastTunnelServerSilent => IsPersian
             ? "سرور تانل پاسخ نداد"
@@ -1430,7 +1434,7 @@ namespace CrimsonX.Localization
 
         public static string TtDnsSettings  => IsPersian ? "تنظیمات DNS رمزگذاری شده را کنترل می کند. DoH: DNS را از طریق HTTPS رمزگذاری می کند تا نشت و سانسور کاهش یابد؛ برای حالت پروکسی (Xray) و VPN (sing-box) اعمال می شود. DNS سیستم: DNS آداپتور شبکه اصلی ویندوز را هنگام اتصال تغییر می دهد تا پروکسی بتواند بوت استرپ کند؛ پس از قطع اتصال یا بستن برنامه بازگردانده می شود." : "Controls encrypted DNS settings. DoH: resolves DNS over HTTPS to reduce leaks and censorship; applies in proxy mode (Xray) and VPN mode (sing-box). System Proxy DNS: changes the Windows DNS on your main adapter at connect time so the proxy can bootstrap; restored on disconnect or app close.";
 
-        public static string TtAdBlocker    => IsPersian ? "مسدود کردن درخواست ها به دامنه های شناخته شده تبلیغات و ردیاب ها قبل از خروج از رایانه شما. Xray دامنه های مطابق را به یک خروجی نامعتبر (blackhole) هدایت می کند. فقط بر ترافیک عبوری از پروکسی محلی تأثیر می گذارد، نه برنامه هایی که از اسپلیت تانل عبور نمی کنند." : "Drop requests to known ad and tracker domains before they leave your PC. Xray routes matching domains to a blackhole outbound. Only affects traffic going through the local proxy—not apps on split-tunnel bypass.";
+        public static string TtAdBlocker    => IsPersian ? "مسدود کردن درخواست ها به دامنه های شناخته شده تبلیغات و ردیاب ها قبل از خروج از رایانه شما. Xray دامنه های مطابق را به یک خروجی مسدودکننده (freedom با قانون firewall) هدایت می کند. فقط بر ترافیک عبوری از پروکسی محلی تأثیر می گذارد، نه برنامه هایی که از اسپلیت تانل عبور نمی کنند." : "Drop requests to known ad and tracker domains before they leave your PC. Xray routes matching domains to a blocking outbound (a freedom outbound with a firewall rule). Only affects traffic going through the local proxy—not apps on split-tunnel bypass.";
 
         public static string TtAllowLan     => IsPersian ? "به دستگاه های دیگر در شبکه خود اجازه دهید از این رایانه به عنوان پروکسی استفاده کنند. وقتی روشن است، پروکسی محلی روی تمام رابط ها (0.0.0.0) گوش می دهد؛ وقتی خاموش است، فقط همین دستگاه (127.0.0.1) می تواند متصل شود. فقط در شبکه هایی که به آنها اعتماد دارید روشن کنید." : "Let other devices on your network use this PC as a proxy. When on, the local proxy listens on all interfaces (0.0.0.0); when off, only this machine (127.0.0.1) can connect. Turn on only on networks you trust.";
 
@@ -1507,8 +1511,8 @@ namespace CrimsonX.Localization
             : "Enter your own proxy configs for direct connection. If both configs are valid, the app connects with them immediately. If one is valid, it connects with that one; pick AUTO in the other box to pair it with a freshly fetched config instead. Custom configs will not be replaced automatically if they fail a connection health check.";
 
         public static string TtCustomConfigsMore => IsPersian
-            ? "گزینه های بیشتری برای کانفیگ های دلخواه در تب تنظیمات موجود است: مبهم سازی، آداپتور برای هر کانفیگ و موارد دیگر."
-            : "More custom-config options are in the Settings tab: obfuscation, per-config adapters and more.";
+            ? "گزینه های بیشتری برای کانفیگ های دلخواه در تب تنظیمات موجود است: آداپتور برای هر کانفیگ و موارد دیگر."
+            : "More custom-config options are in the Settings tab: per-config adapters and more.";
 
         public static string MoreSettings => IsPersian ? "تنظیمات بیشتر" : "MORE SETTINGS";
 
@@ -1533,15 +1537,32 @@ namespace CrimsonX.Localization
             : "Fragments the TLS handshake of every TLS / REALITY config, every OpenVPN-over-TCP tunnel and WARP over MASQUE HTTP/2 on Aether, and sends decoy datagrams before every OpenVPN UDP, WireGuard and WARP MASQUE HTTP/3 or WireGuard handshake so a DPI box never sees a recognisable first packet. It covers main, saved, exit-node and Apps & Games custom configs plus the WARP engines, needs no driver, and leaves traffic outside the app untouched. TCP splitting follows the preset while the UDP decoys stay the same. Reconnect after changing it.";
 
         public static string TtDpiBypassPreset => IsPersian
-            ? "پریست سبک یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ پریست متعادل علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ پریست قوی تکه های بیشتر و تاخیر طولانی تری دارد و دو درخواست STUN Binding با ویژگی های ICE را در پایان بسته های پوشانندهٔ UDP قرار می دهد، برای فیلترهای سخت گیرتر."
-            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments, a longer wait and ends the UDP decoy burst with two ICE STUN binding requests, for stricter filters.";
+            ? "پریست سبک یک تکهٔ کوچک اول می فرستد و از sing-box می خواهد رکوردهای TLS را تقسیم کند؛ پریست متعادل علاوه بر آن در محل نام سرور هم تقسیم می کند و بین تکه ها کمی صبر می کند؛ پریست قوی تکه های بیشتر و تاخیر طولانی تری دارد و دو درخواست STUN Binding با ویژگی های ICE را در پایان بسته های پوشانندهٔ UDP قرار می دهد، برای فیلترهای سخت گیرتر. پریست TURN اتصال های UDP را از سرور TURN رد می کند و به سرور، نام کاربری و رمز نیاز دارد."
+            : "LIGHT sends one small first segment and asks sing-box to split TLS records; BALANCED also splits at the server name and waits between the pieces; STRONG adds more fragments, a longer wait and ends the UDP decoy burst with two ICE STUN binding requests, for stricter filters. TURN relays UDP dials through a TURN server and needs a server, username and password.";
 
         public static string DpiBypassPresetName(string preset) => (preset ?? "").Trim().ToLowerInvariant() switch
         {
-            "light"  => IsPersian ? "سبک"    : "Light",
-            "strong" => IsPersian ? "قوی"    : "Strong",
-            _        => IsPersian ? "متعادل" : "Balanced"
+            "light"      => IsPersian ? "سبک"    : "Light",
+            "strong"     => IsPersian ? "قوی"    : "Strong",
+            "turn"       => "TURN",
+            _            => IsPersian ? "متعادل" : "Balanced"
         };
+
+        public static string DpiTurnServersLabel => IsPersian ? "سرورهای TURN" : "TURN SERVERS";
+
+        public static string DpiTurnUsernameLabel => IsPersian ? "کاربر TURN" : "TURN USER";
+
+        public static string DpiTurnPasswordLabel => IsPersian ? "رمز TURN" : "TURN PASS";
+
+        public static string TtDpiTurn => IsPersian
+            ? "آدرس سرورهای TURN با کاما یا خط جدید جدا می شوند (میزبان:پورت). ماسک TURN فقط برای اتصال های UDP به کار می رود و نام کاربری و رمز لازم است."
+            : "TURN server addresses, separated by commas or new lines (host:port). The TURN mask only applies to UDP dials and needs a username and a password.";
+
+        public static string BlockReplyLabel => IsPersian ? "مسدودسازی پاسخ (HTTP 403)" : "BLOCK REPLY (HTTP 403)";
+
+        public static string TtBlockReply => IsPersian
+            ? "وقتی روشن باشد، به اتصال مسدود شده پاسخ HTTP 403 داده می شود به جای اینکه بی صدا بسته شود. مسدودسازی UDP پاسخی نمی گیرد. بعد از تغییر، اتصال را دوباره برقرار کنید."
+            : "When on, a blocked connection is answered with an HTTP 403 instead of being closed silently. UDP blocks never get a reply. Reconnect after changing it.";
 
 
         public static string OverlaySplitRegularTooltip => IsPersian ? "هدایت تمام ترافیک از طریق VPN، با رعایت قوانین تنظیم شده در این تب. این گزینه با انتخاب هر دو گزینه \"غیرفعال\" و \"اختصاصی\" در تب \"اسپلیت تانل\" فعال می شود." : "Route all traffic through the VPN, with respect to the rules set here. This option can be enabled with both \"DISABLED\" and \"EXCLUSIVE\" options in the \"Split Tunneling\" tab.";
@@ -1605,6 +1626,8 @@ namespace CrimsonX.Localization
         public static string ProfilesLocationAll => IsPersian ? "همه" : "ALL";
 
         public static string ProfilesLocationRandom => IsPersian ? "تصادفی" : "RANDOM";
+
+        public static string ProfilesLocationAuto => IsPersian ? "خودکار" : "AUTO";
 
         public static string ProfilesDefaultName => IsPersian ? "پروفایل" : "Profile";
 

@@ -33,6 +33,7 @@ namespace CrimsonX.Localization
             ["BE"] = "Europe",
             ["BF"] = "Africa",
             ["BG"] = "Europe",
+            ["BH"] = "Asia",
             ["BI"] = "Africa",
             ["BJ"] = "Africa",
             ["BN"] = "Asia",

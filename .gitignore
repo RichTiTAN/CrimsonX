@@ -28,9 +28,14 @@ CrimsonX.Tests/
 Data/ipsec/*.exe
 Data/Xray/xray.exe
 Data/Xray/*.dll
+Data/Xray/*.dat
 Data/sing_box/sing-box.exe
 Data/sing_box/*.dll
 Data/awg/amnezia-box.exe
 Data/aether/aether.exe
 Data/usque/usque-headless.exe
 Data/usque/*.dll
+
+# Local build entry
+build.cmd
+tools/pack-windows.ps1

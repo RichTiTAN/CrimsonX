@@ -17,7 +17,7 @@ namespace CrimsonX.Services
 {
     public static class ProcessService
     {
-        public static Process? StartProcessDirect(string filePath, string arguments = "", string workingDirectory = "", bool hidden = true)
+        public static Process? StartProcessDirect(string filePath, string arguments = "", string workingDirectory = "", bool hidden = true, Action<string>? onEngineError = null)
         {
             try
             {
@@ -47,6 +47,7 @@ namespace CrimsonX.Services
                              || e.Data.IndexOf("panic", StringComparison.OrdinalIgnoreCase) >= 0))
                         {
                             CrimsonX.Services.SimpleLogger.Log($"[{pName}] {e.Data}");
+                            try { onEngineError?.Invoke(e.Data); } catch { }
                         }
                     };
                     process.OutputDataReceived += (s, e) =>
@@ -56,6 +57,7 @@ namespace CrimsonX.Services
                              || e.Data.IndexOf("panic", StringComparison.OrdinalIgnoreCase) >= 0))
                         {
                             CrimsonX.Services.SimpleLogger.Log($"[{pName}] {e.Data}");
+                            try { onEngineError?.Invoke(e.Data); } catch { }
                         }
                     };
                 }

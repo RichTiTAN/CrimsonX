@@ -466,7 +466,6 @@ public partial class MainWindow
     private bool _sparkWanted;
     private bool _readoutCompact;
     private bool _graphAnimationPaused;
-    private bool _homeTabActive = true;
     private const bool GraphSlideEnabled = true;
     private const double GraphSlideFps = 18.0;
     private const int GraphSlideMs = 1500;
@@ -748,8 +747,14 @@ public partial class MainWindow
     // ── The readout bar's pin ──
 
     private const string ReadoutHostTabs   = "panReadoutHostTabs";
+    private const string ReadoutSpacer     = "panReadoutSpacer";
+    private const double ReadoutHomeGap    = 10;
+    private const int ReadoutFadeMs        = 160;
 
     private bool _readoutResizeHooked;
+    private bool _readoutBarShown = true;
+    private bool _readoutPlaceQueued;
+    private double _readoutBarHeight;
 
     internal void ApplyTopBarPin(string viewName)
     {
@@ -759,27 +764,92 @@ public partial class MainWindow
         HookReadoutResize(bar);
         bool pinned = _cfg?.PinTopBar ?? false;
         bool settings = pinned && viewName == "Settings";
-        string host = pinned && viewName is "SplitTunneling" or "UdpScanner" or "About" or "Settings" or "Profiles"
-            ? ReadoutHostTabs
-            : "";
-        MoveReadoutBar(bar, host.Length > 0 ? ReadoutHost(host) : null);
-        DockReadoutBar(bar, settings);
+        bool onBarTab = viewName == "Home"
+                        || (pinned && viewName is "SplitTunneling" or "UdpScanner" or "About" or "Settings" or "Profiles");
+        PlaceReadoutBar(bar, defer: false);
+        if (onBarTab)
+        {
+            DockReadoutBar(bar, settings);
+            SetReadoutCompact(settings);
+        }
+        SetReadoutBarShown(bar, onBarTab);
         ApplyAboutReadoutInset(pinned && viewName == "About");
         ApplySplitReadoutInset(pinned && viewName == "SplitTunneling");
         ApplyUdpReadoutInset(pinned && viewName == "UdpScanner");
         ApplyProfilesReadoutInset(pinned && viewName == "Profiles");
         ApplySettingsReadoutInset(settings);
-        SetReadoutCompact(settings);
+        if (!pinned) ClearReadoutInsetFor(viewName);
         PaintTopBarPin();
     }
 
-    private void MoveReadoutBar(global::Avalonia.Controls.Control bar, global::Avalonia.Controls.Panel? target)
+    private void PlaceReadoutBar(global::Avalonia.Controls.StackPanel bar, bool defer)
     {
-        target ??= this.FindControl<global::Avalonia.Controls.Grid>("viewHome");
-        if (target == null || ReferenceEquals(bar.Parent, target)) return;
+        var host = ReadoutHost(ReadoutHostTabs);
+        if (host == null) return;
+        double measured = ReadoutBarMeasuredHeight(bar);
+        if (measured > 0) _readoutBarHeight = measured;
+        if (_readoutBarHeight <= 0) return;
+        SyncReadoutSpacer(_readoutBarHeight);
+        if (ReferenceEquals(bar.Parent, host)) return;
+        if (!defer)
+        {
+            MoveReadoutBar(bar, host);
+            return;
+        }
+        if (_readoutPlaceQueued) return;
+        _readoutPlaceQueued = true;
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _readoutPlaceQueued = false;
+            var target = ReadoutHost(ReadoutHostTabs);
+            if (target == null || _readoutBarHeight <= 0) return;
+            SyncReadoutSpacer(_readoutBarHeight);
+            MoveReadoutBar(bar, target);
+        }, global::Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    private static double ReadoutBarMeasuredHeight(global::Avalonia.Controls.StackPanel bar)
+        => bar.Bounds.Height > 0 ? bar.Bounds.Height : bar.DesiredSize.Height;
+
+    private void SyncReadoutSpacer(double barHeight)
+    {
+        var spacer = this.FindControl<global::Avalonia.Controls.Border>(ReadoutSpacer);
+        if (spacer == null) return;
+        double height = Math.Round(barHeight + ReadoutHomeGap);
+        if (Math.Abs(spacer.Height - height) > 0.01) spacer.Height = height;
+    }
+
+    private void SetReadoutBarShown(global::Avalonia.Controls.StackPanel bar, bool show)
+    {
+        if (_readoutBarShown == show && bar.IsVisible == show) return;
+        _readoutBarShown = show;
+        CrimsonX.Services.BackgroundTask.RunOnUi("readout bar fade", () => FadeReadoutBarAsync(bar, show));
+    }
+
+    private async Task FadeReadoutBarAsync(global::Avalonia.Controls.StackPanel bar, bool show)
+    {
+        if (show)
+        {
+            if (!bar.IsVisible)
+            {
+                bar.Opacity = 0;
+                bar.IsVisible = true;
+                await Task.Delay(10);
+            }
+            if (_readoutBarShown) bar.Opacity = 1;
+            return;
+        }
+        if (!bar.IsVisible) return;
+        bar.Opacity = 0;
+        await Task.Delay(ReadoutFadeMs);
+        if (!_readoutBarShown) bar.IsVisible = false;
+    }
+
+    private void MoveReadoutBar(global::Avalonia.Controls.Control bar, global::Avalonia.Controls.Panel host)
+    {
+        if (ReferenceEquals(bar.Parent, host)) return;
         if (bar.Parent is global::Avalonia.Controls.Panel parent) parent.Children.Remove(bar);
-        global::Avalonia.Controls.Grid.SetRow(bar, 0);
-        target.Children.Add(bar);
+        host.Children.Add(bar);
     }
 
     private void DockReadoutBar(global::Avalonia.Controls.StackPanel bar, bool bottom)
@@ -811,29 +881,52 @@ public partial class MainWindow
 
     private void ApplyAboutReadoutInset(bool on)
     {
+        if (!on) return;
         var page = this.FindControl<CrimsonX.Pages.AboutPage>("pageAbout");
-        page?.SetReadoutInset(on ? ReadoutBarHeight() : 0);
+        page?.SetReadoutInset(ReadoutBarHeight());
     }
 
     private void ApplySplitReadoutInset(bool on)
     {
-        CrimsonX.Pages.SplitTunnelPage.Instance?.SetReadoutInset(on ? ReadoutBarHeight() : 0);
+        if (!on) return;
+        CrimsonX.Pages.SplitTunnelPage.Instance?.SetReadoutInset(ReadoutBarHeight());
     }
 
     private void ApplyUdpReadoutInset(bool on)
     {
-        this.FindControl<CrimsonX.Pages.UdpScannerPage>("pageUdpScanner")?.SetReadoutInset(on ? ReadoutBarHeight() : 0);
+        if (!on) return;
+        this.FindControl<CrimsonX.Pages.UdpScannerPage>("pageUdpScanner")?.SetReadoutInset(ReadoutBarHeight());
     }
 
     private void ApplySettingsReadoutInset(bool on)
     {
-        double inset = on ? Math.Max(0, ReadoutBarHeight() - SettingsReadoutTrim) : 0;
+        if (!on) return;
+        double inset = Math.Max(0, ReadoutBarHeight() - SettingsReadoutTrim);
         CrimsonX.Pages.SettingsPage.Instance?.SetReadoutInset(inset);
     }
 
     private void ApplyProfilesReadoutInset(bool on)
     {
-        this.FindControl<CrimsonX.Pages.ProfilesPage>("pageProfiles")?.SetReadoutInset(on ? ReadoutBarHeight() : 0);
+        if (!on) return;
+        this.FindControl<CrimsonX.Pages.ProfilesPage>("pageProfiles")?.SetReadoutInset(ReadoutBarHeight());
+    }
+
+    private void ClearReadoutInsetFor(string viewName)
+    {
+        if (viewName == "About") this.FindControl<CrimsonX.Pages.AboutPage>("pageAbout")?.SetReadoutInset(0);
+        else if (viewName == "SplitTunneling") CrimsonX.Pages.SplitTunnelPage.Instance?.SetReadoutInset(0);
+        else if (viewName == "UdpScanner") this.FindControl<CrimsonX.Pages.UdpScannerPage>("pageUdpScanner")?.SetReadoutInset(0);
+        else if (viewName == "Profiles") this.FindControl<CrimsonX.Pages.ProfilesPage>("pageProfiles")?.SetReadoutInset(0);
+        else if (viewName == "Settings") CrimsonX.Pages.SettingsPage.Instance?.SetReadoutInset(0);
+    }
+
+    internal void ClearReadoutInsetsExcept(string viewName)
+    {
+        if (viewName != "About") ClearReadoutInsetFor("About");
+        if (viewName != "SplitTunneling") ClearReadoutInsetFor("SplitTunneling");
+        if (viewName != "UdpScanner") ClearReadoutInsetFor("UdpScanner");
+        if (viewName != "Profiles") ClearReadoutInsetFor("Profiles");
+        if (viewName != "Settings") ClearReadoutInsetFor("Settings");
     }
 
     private void ReapplyReadoutInset()
@@ -858,7 +951,11 @@ public partial class MainWindow
     private void HookReadoutResize(global::Avalonia.Controls.StackPanel bar)
     {
         if (_readoutResizeHooked) return;
-        bar.SizeChanged += (_, _) => ReapplyReadoutInset();
+        bar.SizeChanged += (_, _) =>
+        {
+            PlaceReadoutBar(bar, defer: true);
+            ReapplyReadoutInset();
+        };
         bar.AttachedToVisualTree += (_, _) => ReapplyReadoutInset();
         _readoutResizeHooked = true;
     }

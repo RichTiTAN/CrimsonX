@@ -23,6 +23,7 @@ namespace CrimsonX.Pages
     {
         private static readonly ConditionalWeakTable<object, object> Hooked = new ConditionalWeakTable<object, object>();
         private static readonly ConditionalWeakTable<object, object> HookedContext = new ConditionalWeakTable<object, object>();
+        private static readonly ConditionalWeakTable<object, object> HookedPaste = new ConditionalWeakTable<object, object>();
         private static readonly HashSet<object> Running = new HashSet<object>();
 
         public static bool IsPasteGesture(KeyEventArgs e)
@@ -91,7 +92,7 @@ namespace CrimsonX.Pages
 
         private static void AttachTextBox(TextBox textBox, Func<string, Task> onPasted)
         {
-            if (!Hooked.TryAdd(textBox, textBox)) return;
+            if (!HookedPaste.TryAdd(textBox, textBox)) return;
             textBox.AddHandler(TextBox.PastingFromClipboardEvent, async (object? sender, RoutedEventArgs e) =>
             {
                 e.Handled = true;

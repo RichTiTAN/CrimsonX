@@ -21,6 +21,9 @@ namespace CrimsonX.Services
         public static (string Raw, string Error) Build(string protocolId, IReadOnlyDictionary<string, string> values)
         {
             var v = values ?? new Dictionary<string, string>();
+            string portText = V(v, "port");
+            if (portText.Length > 0 && (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int typedPort) || typedPort < 1 || typedPort > 65535))
+                return ("", "Enter a port between 1 and 65535.");
             try
             {
                 switch ((protocolId ?? "").Trim().ToLowerInvariant())
@@ -78,8 +81,19 @@ namespace CrimsonX.Services
 
         private static string Esc(string value) => Uri.EscapeDataString((value ?? "").Trim());
 
-        private static string Host(string server)
-            => server.Contains(':') && !server.StartsWith("[", StringComparison.Ordinal) ? "[" + server + "]" : server;
+        private static string MuxValue(IReadOnlyDictionary<string, string> v)
+        {
+            var mux = new JObject();
+            if (Int(v, "mux_max_inner_conns", 0) > 0) mux["maxInnerConns"] = Int(v, "mux_max_inner_conns", 0);
+            if (Int(v, "mux_xudp_max_inner_conns", 0) > 0) mux["xudpMaxInnerConns"] = Int(v, "mux_xudp_max_inner_conns", 0);
+            if (Int(v, "mux_max_reuse_times", 0) > 0) mux["maxReuseTimes"] = Int(v, "mux_max_reuse_times", 0);
+            if (Int(v, "mux_xudp_max_reuse_times", 0) > 0) mux["xudpMaxReuseTimes"] = Int(v, "mux_xudp_max_reuse_times", 0);
+            string udp443 = V(v, "mux_xudp_proxy_udp443").ToLowerInvariant();
+            if (udp443 == "reject" || udp443 == "allow" || udp443 == "skip") mux["xudpProxyUDP443"] = udp443;
+            return mux.Count == 0 ? "" : mux.ToString(Formatting.None);
+        }
+
+        private static string Host(string server) => XrayOutboundFormat.BracketedHost(server);
 
         private static string Fragment(string label)
             => string.IsNullOrWhiteSpace(label) ? "" : "#" + Uri.EscapeDataString(label.Trim());
@@ -116,7 +130,11 @@ namespace CrimsonX.Services
                 pairs.Add(("authority", V(v, "authority")));
                 pairs.Add(("mode", V(v, "mode")));
             }
-            if (type == "xhttp") pairs.Add(("extra", V(v, "extra")));
+            if (type == "xhttp")
+            {
+                pairs.Add(("extra", V(v, "extra")));
+                pairs.Add(("h2Params", V(v, "h2_params")));
+            }
             if (type == "kcp")
             {
                 pairs.Add(("mtu", V(v, "kcp_mtu")));
@@ -167,6 +185,7 @@ namespace CrimsonX.Services
             pairs.AddRange(TlsPairs(v, reality: true));
             pairs.AddRange(TransportPairs(v));
             pairs.Add(("fm", V(v, "fm")));
+            pairs.Add(("mux", MuxValue(v)));
             string raw = $"vless://{Esc(uuid)}@{Host(server)}:{port}{Query(pairs)}{Fragment(V(v, "label"))}";
             return (raw, "");
         }
@@ -196,6 +215,8 @@ namespace CrimsonX.Services
                 ["allowInsecure"] = B(v, "insecure") ? "1" : "",
                 ["packetEncoding"] = V(v, "packet_encoding")
             };
+            string mux = MuxValue(v);
+            if (mux.Length > 0) json["mux"] = mux;
             string body = Convert.ToBase64String(Encoding.UTF8.GetBytes(json.ToString(Formatting.None)));
             return ($"vmess://{body}", "");
         }
@@ -263,7 +284,6 @@ namespace CrimsonX.Services
             var pairs = new List<(string, string)>();
             if (tls)
             {
-                pairs.Add(("security", "tls"));
                 pairs.Add(("sni", V(v, "sni")));
                 pairs.Add(("fp", V(v, "fp")));
                 pairs.Add(("alpn", V(v, "alpn")));

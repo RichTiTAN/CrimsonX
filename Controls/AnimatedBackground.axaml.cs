@@ -37,9 +37,7 @@ namespace CrimsonX.Controls
         private bool _isDisabled = false;
         private bool _isWindowFocused = true;
 
-        private const double HomeTabFps  = 18.0;
-        private const double OtherTabFps = 18.0;
-        private double _glowFps = HomeTabFps;
+        private const double GlowFps = 18.0;
 
     // ── Glow State Control (Pause / Disable / Focus) ──
 
@@ -55,14 +53,6 @@ namespace CrimsonX.Controls
         {
             _isWindowFocused = isFocused;
             EvaluateTimer();
-        }
-
-        public void SetHomeTabActive(bool isHomeTab)
-        {
-            double fps = isHomeTab ? HomeTabFps : OtherTabFps;
-            if (Math.Abs(fps - _glowFps) < 0.01) return;
-            _glowFps = fps;
-            if (_bgTimer != null) _bgTimer.Interval = IntervalFor(_glowFps);
         }
 
         private static TimeSpan IntervalFor(double fps) => TimeSpan.FromMilliseconds(1000.0 / fps);
@@ -143,7 +133,7 @@ namespace CrimsonX.Controls
                 _bgTimer.Tick -= BgTimer_Tick;
                 _bgTimer = null;
             }
-            _bgTimer = new DispatcherTimer { Interval = IntervalFor(_glowFps) };
+            _bgTimer = new DispatcherTimer { Interval = IntervalFor(GlowFps) };
             _bgTimer.Tick += BgTimer_Tick;
                         EvaluateTimer();
         }
@@ -167,7 +157,16 @@ namespace CrimsonX.Controls
         private static void SetGlowBitmap(Image? image, Color color)
         {
             if (image == null) return;
-            image.Source = BuildGlowBitmap(color);
+            SwapBitmap(image, BuildGlowBitmap(color));
+        }
+
+        private static void SwapBitmap(Image? image, IImage? replacement)
+        {
+            if (image == null) return;
+            var previous = image.Source;
+            image.Source = replacement;
+            if (!ReferenceEquals(previous, replacement) && previous is IDisposable disposable)
+                Dispatcher.UIThread.Post(disposable.Dispose, DispatcherPriority.Background);
         }
 
         private static WriteableBitmap BuildGlowBitmap(Color color)
@@ -313,7 +312,7 @@ namespace CrimsonX.Controls
                             Marshal.Copy(pixels, y * stride, IntPtr.Add(fb.Address, y * fb.RowBytes), stride);
                         }
                     }
-                    imgDotOverlay.Source = bitmap;
+                    SwapBitmap(imgDotOverlay, bitmap);
                 });
             });
         }

@@ -41,8 +41,7 @@ namespace CrimsonX.Services
         {
             try
             {
-                ConfigCache.SaveString(path, JsonConvert.SerializeObject(value));
-                return true;
+                return ConfigCache.SaveString(path, JsonConvert.SerializeObject(value));
             }
             catch (Exception ex)
             {
@@ -68,7 +67,7 @@ namespace CrimsonX.Services
                 string json = File.ReadAllText(legacyPath);
                 if (!File.Exists(securePath) && !string.IsNullOrWhiteSpace(json))
                 {
-                    ConfigCache.SaveString(securePath, json);
+                    if (!ConfigCache.SaveString(securePath, json)) return;
                     SimpleLogger.Log($"[SecureStore] moved {System.IO.Path.GetFileName(legacyPath)} into {System.IO.Path.GetFileName(securePath)}");
                 }
                 File.Delete(legacyPath);

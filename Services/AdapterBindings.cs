@@ -71,6 +71,8 @@ namespace CrimsonX.Services
 
         internal static Func<string, EndpointFamily> DomainResolver { get; set; }
 
+        internal static Func<string, Task<IPAddress[]>> HostLookup { get; set; } = Dns.GetHostAddressesAsync;
+
         public static AdapterBinding Resolve(string adapterName, string preferredIp = "")
         {
             string name = (adapterName ?? "").Trim();
@@ -310,6 +312,7 @@ namespace CrimsonX.Services
                 return close > 0 ? text.Substring(1, close - 1) : text.TrimStart('[');
             }
             if (text.Length == 0) return "";
+            if (IPAddress.TryParse(text, out _)) return text;
             int colon = text.LastIndexOf(':');
             if (colon > 0 && int.TryParse(text.Substring(colon + 1), out _)) return text.Substring(0, colon);
             return text;
@@ -376,7 +379,8 @@ namespace CrimsonX.Services
             EndpointFamily family = EndpointFamily.Unknown;
             try
             {
-                var task = Dns.GetHostAddressesAsync(name);
+                var lookup = HostLookup;
+                var task = lookup != null ? lookup(name) : Dns.GetHostAddressesAsync(name);
                 if (!task.Wait(DomainBudgetMs))
                 {
                     _ = task.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -385,7 +389,7 @@ namespace CrimsonX.Services
                 else
                 {
                     var addresses = task.Result ?? new IPAddress[0];
-                    bool v4 = addresses.Any(a => a.AddressFamily == AddressFamily.InterNetwork);
+                    bool v4 = addresses.Any(a => a.AddressFamily == AddressFamily.InterNetwork && !IsPlaceholder(a));
                     bool v6 = addresses.Any(a => a.AddressFamily == AddressFamily.InterNetworkV6);
                     family = v4 ? EndpointFamily.Ipv4 : v6 ? EndpointFamily.Ipv6 : EndpointFamily.Unknown;
                 }
@@ -393,6 +397,13 @@ namespace CrimsonX.Services
             catch (Exception ex) { SimpleLogger.LogOnce($"adapter-dns|{name}", $"[Adapter] Host lookup failed for {name}: {ex.Message}"); family = EndpointFamily.Unknown; }
             lock (Sync) { Domains[name] = new CachedFamily { Family = family, Stamp = DateTime.UtcNow }; }
             return family;
+        }
+
+        private static bool IsPlaceholder(IPAddress address)
+        {
+            if (address == null || address.AddressFamily != AddressFamily.InterNetwork) return false;
+            byte[] bytes = address.GetAddressBytes();
+            return bytes.Length == 4 && bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19);
         }
 
         public static EndpointFamily EndpointFamilyOf(JObject outbound)

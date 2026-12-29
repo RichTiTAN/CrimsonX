@@ -22,86 +22,72 @@ namespace CrimsonX.Services
 
         private static readonly object Sync = new();
 
-        // The connect flow reads the same encrypted cache several times; keep the
-        // decrypted text/list with the file stamp so repeated loads avoid AES + JSON.
-        private sealed class TextCacheEntry
+        private sealed class Lru<TValue>
         {
-            public DateTime StampUtc;
-            public long Length;
-            public string Value = "";
-        }
-
-        private sealed class ListCacheEntry
-        {
-            public DateTime StampUtc;
-            public long Length;
-            public List<string> Value = new();
-        }
-
-        private const int TextCacheLimit = 32;
-        private const int ListCacheLimit = 8;
-
-        private static readonly Dictionary<string, TextCacheEntry> TextCache = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary<string, ListCacheEntry> ListCache = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly Queue<string> TextOrder = new();
-        private static readonly Queue<string> ListOrder = new();
-
-        private static bool IsCurrent(FileInfo info, DateTime stampUtc, long length)
-            => info.Exists && info.LastWriteTimeUtc == stampUtc && info.Length == length;
-
-        private static void RememberText(string path, FileInfo info, string value)
-        {
-            if (TextCache.ContainsKey(path))
+            private sealed class Entry
             {
-                TextCache[path] = new TextCacheEntry { StampUtc = info.LastWriteTimeUtc, Length = info.Length, Value = value };
-                return;
+                public DateTime StampUtc;
+                public long Length;
+                public TValue Value = default!;
             }
-            TextCache[path] = new TextCacheEntry { StampUtc = info.LastWriteTimeUtc, Length = info.Length, Value = value };
-            TextOrder.Enqueue(path);
-            while (TextCache.Count > TextCacheLimit && TextOrder.Count > 0)
-                TextCache.Remove(TextOrder.Dequeue());
+
+            private readonly Dictionary<string, Entry> _map = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Queue<string> _order = new();
+            private readonly int _limit;
+            private readonly Func<TValue, TValue> _store;
+            private readonly Func<TValue, TValue> _read;
+
+            public Lru(int limit, Func<TValue, TValue> store, Func<TValue, TValue> read)
+            {
+                _limit = limit;
+                _store = store;
+                _read = read;
+            }
+
+            public bool TryTake(string path, FileInfo info, out TValue value)
+            {
+                value = default!;
+                if (!_map.TryGetValue(path, out Entry? entry)) return false;
+                if (!info.Exists || info.LastWriteTimeUtc != entry.StampUtc || info.Length != entry.Length) return false;
+                value = _read(entry.Value);
+                return true;
+            }
+
+            public void Remember(string path, FileInfo info, TValue value)
+            {
+                var entry = new Entry { StampUtc = info.LastWriteTimeUtc, Length = info.Length, Value = _store(value) };
+                if (_map.ContainsKey(path))
+                {
+                    _map[path] = entry;
+                    return;
+                }
+                _map[path] = entry;
+                _order.Enqueue(path);
+                while (_map.Count > _limit && _order.Count > 0)
+                    _map.Remove(_order.Dequeue());
+            }
+
+            public void Forget(string path)
+            {
+                _map.Remove(path);
+                if (_order.Count > _limit * 4)
+                {
+                    _order.Clear();
+                    foreach (string key in _map.Keys) _order.Enqueue(key);
+                }
+            }
         }
+
+        private static readonly Lru<string> TextCache = new(32, value => value, value => value);
+        private static readonly Lru<List<string>> ListCache = new(8, value => new List<string>(value), value => new List<string>(value));
 
         public static void Forget(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
             lock (Sync)
             {
-                ForgetText(path);
-                ForgetList(path);
-            }
-        }
-
-        private static void ForgetText(string path)
-        {
-            TextCache.Remove(path);
-            if (TextOrder.Count > TextCacheLimit * 4)
-            {
-                TextOrder.Clear();
-                foreach (string key in TextCache.Keys) TextOrder.Enqueue(key);
-            }
-        }
-
-        private static void RememberList(string path, FileInfo info, List<string> value)
-        {
-            if (ListCache.ContainsKey(path))
-            {
-                ListCache[path] = new ListCacheEntry { StampUtc = info.LastWriteTimeUtc, Length = info.Length, Value = new List<string>(value) };
-                return;
-            }
-            ListCache[path] = new ListCacheEntry { StampUtc = info.LastWriteTimeUtc, Length = info.Length, Value = new List<string>(value) };
-            ListOrder.Enqueue(path);
-            while (ListCache.Count > ListCacheLimit && ListOrder.Count > 0)
-                ListCache.Remove(ListOrder.Dequeue());
-        }
-
-        private static void ForgetList(string path)
-        {
-            ListCache.Remove(path);
-            if (ListOrder.Count > ListCacheLimit * 4)
-            {
-                ListOrder.Clear();
-                foreach (string key in ListCache.Keys) ListOrder.Enqueue(key);
+                TextCache.Forget(path);
+                ListCache.Forget(path);
             }
         }
 
@@ -195,24 +181,23 @@ namespace CrimsonX.Services
             {
                 if (!File.Exists(path))
                 {
-                    ForgetList(path);
-                    ForgetText(path);
+                    ListCache.Forget(path);
+                    TextCache.Forget(path);
                     return new List<string>();
                 }
                 try
                 {
                     var info = new FileInfo(path);
-                    if (ListCache.TryGetValue(path, out var cached)
-                        && IsCurrent(info, cached.StampUtc, cached.Length))
+                    if (ListCache.TryTake(path, info, out List<string> cached))
                     {
-                        return new List<string>(cached.Value);
+                        return cached;
                     }
 
                     string? json = LoadString(path);
                     if (string.IsNullOrEmpty(json)) return new List<string>();
                     var list = JsonConvert.DeserializeObject<List<string>>(json);
                     var result = list ?? new List<string>();
-                    RememberList(path, new FileInfo(path), result);
+                    ListCache.Remember(path, new FileInfo(path), result);
                     return new List<string>(result);
                 }
                 catch (Exception ex)
@@ -257,8 +242,8 @@ namespace CrimsonX.Services
                     byte[] plainBytes = Encoding.UTF8.GetBytes(json);
                     WriteAtomic(path, Encrypt(plainBytes));
                     var info = new FileInfo(path);
-                    RememberText(path, info, json);
-                    RememberList(path, info, finalConfigs);
+                    TextCache.Remember(path, info, json);
+                    ListCache.Remember(path, info, finalConfigs);
                 }
                 catch (Exception ex)
                 {
@@ -292,27 +277,25 @@ namespace CrimsonX.Services
             {
                 if (!File.Exists(path))
                 {
-                    ForgetText(path);
+                    TextCache.Forget(path);
                     return null;
                 }
                 try
                 {
                     var info = new FileInfo(path);
-                    if (TextCache.TryGetValue(path, out var cached)
-                        && IsCurrent(info, cached.StampUtc, cached.Length))
-                    {
-                        return cached.Value;
-                    }
+                    if (TextCache.TryTake(path, info, out string cachedText)) return cachedText;
                     string? json = DecryptBytes(path, File.ReadAllBytes(path));
                     if (!string.IsNullOrEmpty(json))
-                        RememberText(path, new FileInfo(path), json);
+                        TextCache.Remember(path, new FileInfo(path), json);
                     return json;
                 }
                 catch { return null; }
             }
         }
 
-        public static void SaveString(string path, string content)
+        public static bool SaveString(string path, string content) => SaveString(path, content, cache: true);
+
+        private static bool SaveString(string path, string content, bool cache)
         {
             lock (Sync)
             {
@@ -322,14 +305,18 @@ namespace CrimsonX.Services
                     string dir = Path.GetDirectoryName(path);
                     if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
                     WriteAtomic(path, Encrypt(plainBytes));
-                    var info = new FileInfo(path);
-                    if (!string.IsNullOrEmpty(content))
-                        RememberText(path, info, content);
+                    if (cache && !string.IsNullOrEmpty(content))
+                        TextCache.Remember(path, new FileInfo(path), content);
                     else
-                        ForgetText(path);
-                    ForgetList(path);
+                        TextCache.Forget(path);
+                    ListCache.Forget(path);
+                    return true;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    SimpleLogger.Log(ex);
+                    return false;
+                }
             }
         }
 
@@ -346,22 +333,7 @@ namespace CrimsonX.Services
             catch { return null; }
         }
 
-        public static void SaveStringUncached(string path, string content)
-        {
-            lock (Sync)
-            {
-                try
-                {
-                    byte[] plainBytes = Encoding.UTF8.GetBytes(content ?? "");
-                    string dir = Path.GetDirectoryName(path);
-                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                    WriteAtomic(path, Encrypt(plainBytes));
-                    ForgetText(path);
-                    ForgetList(path);
-                }
-                catch { }
-            }
-        }
+        public static bool SaveStringUncached(string path, string content) => SaveString(path, content, cache: false);
         
         public static Dictionary<string, string> LoadIconCache(string path)
         {

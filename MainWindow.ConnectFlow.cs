@@ -121,29 +121,30 @@ namespace CrimsonX
             using (CrimsonX.Services.UiBusy.Scope("connect pipeline start"))
             {
                 _seenLogs.Clear();
+                CrimsonX.Services.TunProfile.ResetInterfaceName();
                 _lastEngineChangeUtc = DateTime.UtcNow;
                 _state.IsEngineRunning = true;
                 _state.AbortBoot = false;
                 _state.IsConnected = false;
                 _backgroundSeedSourceIndex = 0;
-                try { await CrimsonX.Services.ConnectionProfileService.RefreshRandomForConnectAsync(_cfg, ct); }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
-                CrimsonX.Services.SimpleLogger.Log(
-                    $"[Connect] exit node: source={_cfg.ExitNodeSource}, enabled={_cfg.EnableV2rayChain}, auto={_cfg.ExitNodeAuto}, country={_cfg.ExitNodeCountry}, proton={_cfg.ProtonCountry}, chain={(_cfg.V2rayChainJson ?? "").Length} chars, custom={(_cfg.ExitNodeCustomJson ?? "").Length} chars");
-                CrimsonX.Services.SimpleLogger.Log($"[Connect] Starting connection sequence in {_cfg.LastXrayMode}...");
-                Dispatcher.UIThread.Post(() =>
-                {
-                    using var _busy = CrimsonX.Services.UiBusy.Scope("connect ui start");
-                    if (txtConnectBtn != null)
-                    {
-                        txtConnectBtn.Text = CrimsonX.Localization.AppStrings.StatusConnecting;
-                        txtConnectBtn.Foreground = BrWhite;
-                    }
-                    ResetConnectProgressBaseline();
-                    SetConnectButtonProgress(ConnectProgress.Starting);
-                });
             }
+            try { await CrimsonX.Services.ConnectionProfileService.RefreshRandomForConnectAsync(_cfg, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
+            CrimsonX.Services.SimpleLogger.Log(
+                $"[Connect] exit node: source={_cfg.ExitNodeSource}, enabled={_cfg.EnableV2rayChain}, auto={_cfg.ExitNodeAuto}, country={_cfg.ExitNodeCountry}, proton={_cfg.ProtonCountry}, chain={(_cfg.V2rayChainJson ?? "").Length} chars, custom={(_cfg.ExitNodeCustomJson ?? "").Length} chars");
+            CrimsonX.Services.SimpleLogger.Log($"[Connect] Starting connection sequence in {_cfg.LastXrayMode}...");
+            Dispatcher.UIThread.Post(() =>
+            {
+                using var _busy = CrimsonX.Services.UiBusy.Scope("connect ui start");
+                if (txtConnectBtn != null)
+                {
+                    txtConnectBtn.Text = CrimsonX.Localization.AppStrings.StatusConnecting;
+                    txtConnectBtn.Foreground = BrWhite;
+                }
+                ResetConnectProgressBaseline();
+                SetConnectButtonProgress(ConnectProgress.Starting);
+            });
             if (_cfg.EnableLoadBalanceAdapters
                 || (_cfg.EnableAdapterBinding && !string.IsNullOrWhiteSpace(_cfg.SelectedAdapterIp)))
             {
@@ -501,6 +502,9 @@ namespace CrimsonX
                 {
                     throw new Exception("Xray process failed to start.");
                 }
+                try { await CrimsonX.Services.ConnectionProfileService.ResolveProtonAutoExitForConnectAsync(_cfg, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
                 await CrimsonX.Services.Proton.ProtonExitSource.EnsureExitAsync(_cfg, ct);
                 bool customChainWanted = CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg);
                 if (_cfg.LastXrayMode == "VPN Mode" || customChainWanted)
@@ -969,6 +973,9 @@ namespace CrimsonX
             {
                 throw new Exception("Xray process failed to start.");
             }
+            try { await CrimsonX.Services.ConnectionProfileService.ResolveProtonAutoExitForConnectAsync(_cfg, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { CrimsonX.Services.SimpleLogger.Log(ex); }
             await CrimsonX.Services.Proton.ProtonExitSource.EnsureExitAsync(_cfg, ct);
             bool chainWanted = CrimsonX.Services.ExitNodeChain.ShouldChain(_cfg);
             if (_cfg.LastXrayMode == "VPN Mode" || chainWanted)
@@ -1426,6 +1433,18 @@ namespace CrimsonX
 
     // ── Periodic Refresh & Seamless Swap ──
 
+        private static async Task<bool> ExitsWithinAsync(CancellationToken ct, global::System.Diagnostics.Process process, int windowMs)
+        {
+            int deadline = Environment.TickCount + windowMs;
+            while (Environment.TickCount < deadline)
+            {
+                if (HasExited(process)) return true;
+                try { await Task.Delay(150, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return HasExited(process); }
+            }
+            return HasExited(process);
+        }
+
         private static bool HasExited(global::System.Diagnostics.Process process)
         {
             try { return process.HasExited; } catch { return true; }
@@ -1551,6 +1570,7 @@ namespace CrimsonX
                     return;
                 }
             }
+            CrimsonX.Services.TunProfile.ResetInterfaceName();
             DummyXrayActive = true;
             CrimsonX.Pages.SettingsPage.Instance?.RefreshDummyXrayButton();
             lock (_pipelineCtsLock)
@@ -1720,6 +1740,7 @@ namespace CrimsonX
                             }
                         }
                     }
+                    catch (OperationCanceledException) { return; }
                     catch (Exception ex)
                     {
                         CrimsonX.Services.SimpleLogger.Log($"[RefreshTimer] API fetch loop error: {ex.Message}");
@@ -1847,12 +1868,14 @@ namespace CrimsonX
                             }
                         }
                     }
+                    catch (OperationCanceledException) { return; }
                     catch (Exception ex)
                     {
                         CrimsonX.Services.SimpleLogger.Log($"[RefreshTimer] Watchdog swap error: {ex.Message}");
                     }
                 }
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 CrimsonX.Services.SimpleLogger.Log($"[RefreshTimer] Fatal error: {ex.Message}");

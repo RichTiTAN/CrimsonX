@@ -849,7 +849,9 @@ namespace CrimsonX.Pages
                     if (ConfigBoxes.Box(QuickSlotBoxKey(slot)) is not ComboBox cb) continue;
                     string text = cb.Text ?? "";
                     bool includeAuto = !IsAutoStaged(slot == 2 ? 1 : 2);
-                    cb.ItemsSource = AppCustomConfigStore.CustomConfigDisplayOptions(_configComboEntries, includeAuto);
+                    List<string> options = AppCustomConfigStore.CustomConfigDisplayOptions(_configComboEntries, includeAuto);
+                    if (SameConfigOptions(cb.ItemsSource as IList<string>, options)) continue;
+                    cb.ItemsSource = options;
                     cb.SelectedIndex = -1;
                     cb.Text = text;
                 }
@@ -858,6 +860,16 @@ namespace CrimsonX.Pages
             {
                 _suppressConfigComboSync = wasSuppressed;
             }
+        }
+
+        private static bool SameConfigOptions(IList<string>? current, List<string> next)
+        {
+            if (current == null || current.Count != next.Count) return false;
+            for (int i = 0; i < next.Count; i++)
+            {
+                if (!string.Equals(current[i], next[i], StringComparison.Ordinal)) return false;
+            }
+            return true;
         }
     }
 }
