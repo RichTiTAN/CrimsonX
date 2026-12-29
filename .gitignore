@@ -36,6 +36,9 @@ Data/aether/aether.exe
 Data/usque/usque-headless.exe
 Data/usque/*.dll
 
-# Local build entry
+# Legacy plaintext app rules - adopted into Data/cache at first run
+Data/Apps/
+
+# Local build entry and tools
 build.cmd
-tools/pack-windows.ps1
+tools/
